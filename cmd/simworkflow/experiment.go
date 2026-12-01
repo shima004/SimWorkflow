@@ -65,6 +65,9 @@ func runExperiment(args []string, out, errOut io.Writer) error {
 func printPlan(out io.Writer, plan *experiment.Plan) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(w, "Experiment:\t%s\nTotal runs:\t%d\nMax parallel runs:\t%d\nTimeout per run:\t%s\n", plan.Experiment.Name, plan.TotalRuns, plan.MaxParallelRuns, plan.Timeout)
+	if plan.SkipPrecompute() {
+		fmt.Fprintln(w, "Precompute:\tskipped")
+	}
 	fmt.Fprintln(w, "\nAGENT\tCONFIGURATIONS\tRUNS")
 	for _, agent := range plan.Agents {
 		fmt.Fprintf(w, "%s\t%d\t%d\n", agent.Name, agent.Configurations, agent.Runs)

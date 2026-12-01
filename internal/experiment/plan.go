@@ -40,12 +40,18 @@ type Configuration struct {
 	Groups          map[string]string    `json:"groups,omitempty"`
 }
 
+// SkipPrecompute reports the shared execution mode of a validated plan.
+func (p *Plan) SkipPrecompute() bool {
+	return len(p.Runs) > 0 && p.Runs[0].SkipPrecompute
+}
+
 type Run struct {
-	ID            string        `json:"id"`
-	Configuration Configuration `json:"configuration"`
-	Simulator     Container     `json:"simulator"`
-	Map           Map           `json:"map"`
-	Seed          int64         `json:"seed"`
+	SkipPrecompute bool          `json:"skipPrecompute,omitempty"`
+	ID             string        `json:"id"`
+	Configuration  Configuration `json:"configuration"`
+	Simulator      Container     `json:"simulator"`
+	Map            Map           `json:"map"`
+	Seed           int64         `json:"seed"`
 }
 
 // BuildPlan orders group axes, then module axes by key, candidates by input order, then maps and seeds
@@ -92,7 +98,7 @@ func BuildPlan(e *Experiment) (*Plan, error) {
 			count++
 			for _, m := range conditionMaps {
 				for _, seed := range e.Spec.Conditions.Seeds {
-					run := Run{Configuration: configuration, Simulator: e.Spec.Simulator, Map: m, Seed: seed}
+					run := Run{SkipPrecompute: e.Spec.Execution.SkipPrecompute, Configuration: configuration, Simulator: e.Spec.Simulator, Map: m, Seed: seed}
 					run.ID = "run-" + digest(run)
 					plan.Runs = append(plan.Runs, run)
 				}

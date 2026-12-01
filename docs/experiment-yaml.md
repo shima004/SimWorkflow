@@ -30,6 +30,7 @@ Pythonエージェントの定義例は [python-module-comparison.yaml](../examp
 | `spec.agents[].runtime` | 任意。`java` | `java` または `python` |
 | `spec.conditions.maps` | 1件以上 | `name` と登録済みの `versions` 配列、または直接参照の `source` |
 | `spec.conditions.seeds` | 1件以上 | 重複のない整数配列 |
+| `spec.execution.skipPrecompute` | 任意。デフォルトは `false` | `true` にすると本実行だけを起動する |
 | `spec.execution.maxParallelRuns` | 必須 | 同時実行Pod数の上限。正の整数 |
 | `spec.execution.timeout` | 必須 | 事前計算から本実行までの合計制限時間。`30m` など |
 | `spec.execution.collectorResources` | 任意。1 CPU・256Mi | 結果収集用のCPU・メモリ |
@@ -274,6 +275,20 @@ conditions:
 `simworkflow experiment plan -f FILE` で、展開後の構成と総実行回数を確認できます。
 `--format json` でリソースやマップの参照先を含む実行計画を出力します。
 実行件数による固定上限は設けず、組み合わせをすべて展開します。送信時には、定義サイズ・設定バンドル容量・署名付きURLの期限を検査します。
+
+## 事前計算を省略する
+
+事前計算データがなくても動くエージェントの場合は、実験全体で本実行だけを起動できます。
+
+```yaml
+spec:
+  execution:
+    skipPrecompute: true
+    maxParallelRuns: 4
+    timeout: 30m
+```
+
+本実行Podの準備開始時から `timeout` を計測します。再送信と再現用ZIPにもこの設定を引き継ぎます。`io.simworkflow.skip-precompute=v1` を持つ対応helperが必要です。
 
 ## 実行の制限と結果収集リソース
 

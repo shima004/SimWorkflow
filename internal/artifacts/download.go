@@ -224,13 +224,13 @@ func Download(ctx context.Context, source Source, plan *experiment.Plan, prefix 
 		if o.WithRetries {
 			runPrefix = o.Attempts[run.ID].ResultPrefix
 		}
-		if selected["precompute"] {
+		if selected["precompute"] && !run.SkipPrecompute {
 			if err = d.object(runPrefix+"/"+run.ID+"/precompute/data.zip", run.ID+"/precompute/data.zip"); err != nil {
 				return report, err
 			}
 		}
 		for _, stage := range []string{"precompute", "simulation"} {
-			if o.Stage != "all" && stage != o.Stage {
+			if (run.SkipPrecompute && stage == "precompute") || (o.Stage != "all" && stage != o.Stage) {
 				continue
 			}
 			key := runPrefix + "/" + run.ID

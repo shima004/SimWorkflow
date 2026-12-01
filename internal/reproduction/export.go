@@ -89,7 +89,7 @@ func Export(ctx context.Context, c config.Config, plan *experiment.Plan, meta Me
 			return err
 		}
 	}
-	instructions := fmt.Sprintf("# Reproduction bundle\n\nExported by SimWorkflow %s. plan.json is the authoritative expanded execution plan.\n\nConfigure your own Argo, S3 and registry, then run:\n\n    simworkflow experiment reproduce --bundle BUNDLE.zip --name reproduced-experiment\n\nAll image blobs and maps are included. Inputs are verified before uploading. Precompute is rerun; archived precompute/data.zip is a reference copy bound to its old execution and deadline. Missing reference outputs are listed in manifest.json. Logs are included only when requested and available. The original YAML may be absent for older experiments. No service credentials, signed transfer URLs or original Workflow/worker configuration are included. Cluster configuration and credentials are supplied separately. Scores may vary with execution environment.\n", o.CLIVersion)
+	instructions := fmt.Sprintf("# Reproduction bundle\n\nExported by SimWorkflow %s. plan.json is the authoritative expanded execution plan.\n\nConfigure your own Argo, S3 and registry, then run:\n\n    simworkflow experiment reproduce --bundle BUNDLE.zip --name reproduced-experiment\n\nAll image blobs and maps are included. Inputs are verified before uploading. The stages in the saved plan are rerun; archived precompute/data.zip is a reference copy bound to its old execution and deadline. Missing reference outputs are listed in manifest.json. Logs are included only when requested and available. The original YAML may be absent for older experiments. No service credentials, signed transfer URLs or original Workflow/worker configuration are included. Cluster configuration and credentials are supplied separately. Scores may vary with execution environment.\n", o.CLIVersion)
 	if err := os.WriteFile(filepath.Join(directory, "README.md"), []byte(instructions), 0600); err != nil {
 		return err
 	}
@@ -161,7 +161,7 @@ func Export(ctx context.Context, c config.Config, plan *experiment.Plan, meta Me
 	// a platform-specific ID in the canonical plan above.
 	for i, run := range plan.Runs {
 		operation.Report(ctx, operation.Event{Stage: "Archive reference results", Completed: i, Total: len(plan.Runs)})
-		for _, stage := range []string{worker.Precompute, worker.Simulation} {
+		for _, stage := range worker.Stages(run.SkipPrecompute) {
 			key := o.Prefix + "/" + run.ID
 			if stage == worker.Precompute {
 				key += "/precompute"
@@ -205,6 +205,9 @@ func Export(ctx context.Context, c config.Config, plan *experiment.Plan, meta Me
 					return err
 				}
 			}
+		}
+		if run.SkipPrecompute {
+			continue
 		}
 		body, err := store.Open(ctx, o.Prefix+"/"+run.ID+"/precompute/data.zip")
 		local := "results/" + run.ID + "/precompute/data.zip"

@@ -50,7 +50,11 @@ func (a *Archive) ImportTo(ctx context.Context, c config.Config, name, repositor
 	meta.HelperConfigBundle = helperConfig.Config.Labels[worker.ConfigBundleCapabilityLabel] == "v1"
 	meta.HelperConfigSequence = meta.HelperConfigBundle && helperConfig.Config.Labels[worker.ConfigSequenceCapabilityLabel] == "v1"
 	meta.HelperDevelopData = helperConfig.Config.Labels[worker.DevelopDataCapabilityLabel] == "v1"
+	meta.HelperSkipPrecompute = helperConfig.Config.Labels[worker.SkipPrecomputeCapabilityLabel] == "v1"
 	meta.HelperResultZIP = helperConfig.Config.Labels[worker.ResultZIPCapabilityLabel] == "v1"
+	if plan.SkipPrecompute() && !meta.HelperSkipPrecompute {
+		return nil, meta, nil, errors.New("bundled helper does not support skipPrecompute")
+	}
 	if meta.ConfigStorage == "s3-sequence" && !meta.HelperConfigSequence {
 		return nil, meta, nil, errors.New("bundled helper does not support sequence configurations")
 	}

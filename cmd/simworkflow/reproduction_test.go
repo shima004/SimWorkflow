@@ -55,6 +55,11 @@ func (s *reproductionArgo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(s.snapshot)
 }
 func TestReproductionCommandsRoundTripAfterSourceDisappears(t *testing.T) {
+	t.Run("with precompute", func(t *testing.T) { testReproductionRoundTrip(t, false) })
+	t.Run("simulation only", func(t *testing.T) { testReproductionRoundTrip(t, true) })
+}
+
+func testReproductionRoundTrip(t *testing.T, skipPrecompute bool) {
 	previous := prepareReproduction
 	prepareReproduction = reproduction.Capture
 	defer func() { prepareReproduction = previous }()
@@ -79,6 +84,7 @@ func TestReproductionCommandsRoundTripAfterSourceDisappears(t *testing.T) {
 		source.Objects.Set("/fixture/"+key+"map.zip", source.Map)
 	}
 	input := source.Experiment()
+	input.Spec.Execution.SkipPrecompute = skipPrecompute
 	input.Spec.Conditions.Maps = []experiment.Map{{Name: "fixture-map", Versions: []string{"v1", "v2"}}}
 	const threshold = "ImportantRoadExtractor.minFrequency"
 	group := input.Spec.Agents[0].Matrix.Groups["A"]
@@ -130,7 +136,21 @@ func TestReproductionCommandsRoundTripAfterSourceDisappears(t *testing.T) {
 	if capture.ConfigStorage != "s3-sequence" || !capture.HelperConfigSequence || !capture.HelperConfigBundle || !capture.HelperResultZIP {
 		t.Fatal("compatible helper must automatically use stage bundles")
 	}
-	for _, stage := range []string{worker.Precompute, worker.Simulation} {
+	if original.SkipPrecompute() != skipPrecompute {
+		t.Fatal("submission lost the precompute mode")
+	}
+	if skipPrecompute {
+		if snapshot.Metadata.Annotations["simworkflow.io/skip-precompute"] != "true" ||
+			len(source.Objects.Get("/fixture/"+prefix+"/configs/precompute.zip")) != 0 {
+			t.Fatal("simulation-only workflow created precompute settings")
+		}
+		attachSequenceNodes(&snapshot, &original)
+		root := snapshot.RunNodeNames[original.Runs[0].ID]
+		if !strings.HasSuffix(stageNodePath(&snapshot, root, worker.Simulation), "[0].simulation") {
+			t.Fatal("status did not recognize the simulation as the first step")
+		}
+	}
+	for _, stage := range worker.Stages(skipPrecompute) {
 		key := "/fixture/" + prefix + "/configs/" + stage + ".zip"
 		data := source.Objects.Get(key)
 		if len(data) == 0 {
@@ -165,7 +185,7 @@ func TestReproductionCommandsRoundTripAfterSourceDisappears(t *testing.T) {
 		t.Fatal("exported versions YAML is invalid", err)
 	}
 	preview, err := experiment.BuildPlan(normalized)
-	if err != nil || preview.TotalRuns != 16 {
+	if err != nil || preview.TotalRuns != 16 || preview.SkipPrecompute() != skipPrecompute {
 		t.Fatal("exported YAML lost map versions", err)
 	}
 	for _, run := range preview.Runs {
@@ -208,6 +228,9 @@ func TestReproductionCommandsRoundTripAfterSourceDisappears(t *testing.T) {
 	restoredKey := "/fixture/" + after.Metadata.Annotations["simworkflow.io/result-prefix"] + "/plan.json"
 	if err := json.Unmarshal(target.Objects.Get(restoredKey), &restored); err != nil {
 		t.Fatal(err)
+	}
+	if restored.SkipPrecompute() != skipPrecompute {
+		t.Fatal("reproduction lost the precompute mode")
 	}
 	for _, run := range restored.Runs {
 		if string(run.Configuration.DevelopData[threshold]) != wantThreshold(run) {

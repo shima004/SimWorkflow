@@ -438,3 +438,51 @@ func TestCollectorResourcesInBothStages(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildSimulationOnlyInAllConfigurationModes(t *testing.T) {
+	e, err := experiment.ReadFile("../../examples/experiments/python-module-comparison.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withPrecompute, err := experiment.BuildPlan(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Spec.Execution.SkipPrecompute = true
+	plan, err := experiment.BuildPlan(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := plan.Runs[0]
+	if withPrecompute.Runs[0].ID == run.ID {
+		t.Fatal("the same inputs in a different execution mode must have a distinct run ID")
+	}
+	plan.Runs = plan.Runs[:1]
+	for _, mode := range []string{"inline", "s3", "s3-bundle", "s3-sequence"} {
+		t.Run(mode, func(t *testing.T) {
+			pair := RunConfig{Simulation: worker.Config{Stage: worker.Simulation, Run: run, TimeoutSeconds: 60}}
+			options := Options{Namespace: "experiments", HelperImage: "registry/worker:test", ServiceAccount: "runner", ExecutionID: "execution-test"}
+			switch mode {
+			case "s3":
+				pair.SimulationURL = "https://s3.example/simulation.json"
+			case "s3-bundle", "s3-sequence":
+				options.SimulationBundle = &worker.ConfigBundleReference{URL: "https://s3.example/simulation.zip", SHA256: strings.Repeat("a", 64)}
+				options.Sequences = mode == "s3-sequence"
+			}
+			wf, err := Build(plan, []RunConfig{pair}, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec := wf["spec"].(map[string]any)
+			templates := spec["templates"].([]any)
+			steps := templates[2].(map[string]any)["steps"].([]any)
+			if len(templates) != 3 || len(steps) != 1 || steps[0].([]any)[0].(map[string]any)["name"] != worker.Simulation {
+				t.Fatal("expected DAG, simulation template and a single-step wrapper")
+			}
+			data, err := json.Marshal(spec)
+			if err != nil || strings.Contains(string(data), "precompute-") || strings.Contains(string(data), "precomputeDownload") {
+				t.Fatal("workflow still references precompute settings", err)
+			}
+		})
+	}
+}

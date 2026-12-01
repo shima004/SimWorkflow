@@ -26,6 +26,9 @@ func runDetails(plan *experiment.Plan, run experiment.Run) []string {
 	} else {
 		fmt.Fprintln(&b, "  Timesteps: map default")
 	}
+	if run.SkipPrecompute {
+		fmt.Fprintln(&b, "\nPrecompute: skipped")
+	}
 	c := run.Configuration
 	fmt.Fprintf(&b, "\nAgent\n  Name: %s\n  Runtime: %s\n  Image: %s\n  Default CPU: %s cores\n  Default memory: %s\n", c.Agent, c.Runtime, c.Image, c.Resources.CPU, c.Resources.Memory)
 	fmt.Fprintln(&b, "\nEffective resources by role (including corresponding centre)")

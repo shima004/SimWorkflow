@@ -360,3 +360,31 @@ func TestPinnedMapHashAndTimestepOverride(t *testing.T) {
 		t.Fatal("missing timestep setting must be appended")
 	}
 }
+
+func TestPrepareSimulationWithoutPrecompute(t *testing.T) {
+	data := zipBytes(t, map[string]string{
+		"map/scenario.xml":  "<scenario/>",
+		"config/kernel.cfg": "kernel.timesteps: 5\n",
+		"config/common.cfg": "random.seed: 1\n",
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(data)
+	}))
+	defer server.Close()
+	root := t.TempDir()
+	cfg := Config{Stage: Simulation, TimeoutSeconds: 60, Run: experiment.Run{ID: "run-test", SkipPrecompute: true}, Map: storage.Transfer{URL: server.URL}}
+	if err := Prepare(context.Background(), root, cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := Load(root)
+	if err != nil || !saved.Run.SkipPrecompute || saved.MapSHA256 == "" || !saved.Deadline.After(time.Now()) {
+		t.Fatal("simulation did not initialize its own inputs and deadline", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "precompute")); !os.IsNotExist(err) {
+		t.Fatal("Python ADF would detect existing precompute data")
+	}
+	cfg.PrecomputeDownload = &storage.Transfer{URL: server.URL}
+	if err := Prepare(context.Background(), t.TempDir(), cfg); err == nil {
+		t.Fatal("simulation without precompute accepted a handoff URL")
+	}
+}

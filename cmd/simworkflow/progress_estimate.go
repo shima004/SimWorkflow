@@ -163,7 +163,7 @@ func (e *runEstimator) observe(rows []runProgressRow, plan *experiment.Plan, pha
 			}
 		}
 		work := float64(steps)*rate + extra
-		if r.stage != worker.Simulation && r.precomputeFinishedAt.IsZero() {
+		if !plan.SkipPrecompute() && r.stage != worker.Simulation && r.precomputeFinishedAt.IsZero() {
 			if precompute <= 0 {
 				result.reason = "collecting precompute samples"
 				return result

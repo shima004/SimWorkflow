@@ -296,12 +296,6 @@ func matchesStageNode(snapshot *argo.Snapshot, node argo.Node, runID, stage stri
 	if snapshot.Metadata.Name == "" || !strings.HasPrefix(node.TemplateName, "shared-"+stage+"-") {
 		return false
 	}
-	index := 0
-	if stage == worker.Simulation {
-		index = 1
-	} else if stage != worker.Precompute {
-		return false
-	}
 	root := runID
 	if snapshot.RunNodeNames != nil {
 		root = snapshot.RunNodeNames[runID]
@@ -309,7 +303,7 @@ func matchesStageNode(snapshot *argo.Snapshot, node argo.Node, runID, stage stri
 			return false
 		}
 	}
-	expected := fmt.Sprintf("%s.%s[%d].%s", snapshot.Metadata.Name, root, index, stage)
+	expected := stageNodePath(snapshot, root, stage)
 	if node.Name == expected {
 		return true
 	}
@@ -340,8 +334,8 @@ func attachSequenceNodes(snapshot *argo.Snapshot, plan *experiment.Plan) {
 		for index, id := range group.Runs {
 			root := fmt.Sprintf("%s(%d:%d)", group.Name, index, index)
 			snapshot.RunNodeNames[id] = root
-			for i, stage := range []string{worker.Precompute, worker.Simulation} {
-				paths[fmt.Sprintf("%s.%s[%d].%s", snapshot.Metadata.Name, root, i, stage)] = id + "-" + stage
+			for _, stage := range snapshotStages(snapshot) {
+				paths[stageNodePath(snapshot, root, stage)] = id + "-" + stage
 			}
 		}
 	}
@@ -359,4 +353,17 @@ func attachSequenceNodes(snapshot *argo.Snapshot, plan *experiment.Plan) {
 			snapshot.RunStageNodes[key] = append(snapshot.RunStageNodes[key], node)
 		}
 	}
+}
+
+func snapshotStages(snapshot *argo.Snapshot) []string {
+	return worker.Stages(snapshot.Metadata.Annotations["simworkflow.io/skip-precompute"] == "true")
+}
+
+func stageNodePath(snapshot *argo.Snapshot, root, stage string) string {
+	for i, candidate := range snapshotStages(snapshot) {
+		if candidate == stage {
+			return fmt.Sprintf("%s.%s[%d].%s", snapshot.Metadata.Name, root, i, stage)
+		}
+	}
+	return ""
 }

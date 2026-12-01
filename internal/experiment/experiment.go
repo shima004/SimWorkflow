@@ -138,6 +138,7 @@ type Map struct {
 }
 
 type Execution struct {
+	SkipPrecompute     bool       `yaml:"skipPrecompute,omitempty" json:"skipPrecompute,omitempty"`
 	CollectorResources *Resources `yaml:"collectorResources,omitempty" json:"collectorResources,omitempty"`
 	MaxParallelRuns    int        `yaml:"maxParallelRuns" json:"maxParallelRuns"`
 	Timeout            string     `yaml:"timeout" json:"timeout"`

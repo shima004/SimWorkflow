@@ -26,6 +26,9 @@ func ValidatePlan(p *experiment.Plan) error {
 	}
 	seen := map[string]bool{}
 	for _, r := range p.Runs {
+		if r.SkipPrecompute != p.SkipPrecompute() {
+			return errors.New("plan mixes runs with and without precomputation")
+		}
 		if r.ID != experiment.RunIdentity(r) || seen[r.ID] {
 			return errors.New("invalid or duplicate run identity in plan")
 		}

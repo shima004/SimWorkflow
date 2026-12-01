@@ -96,8 +96,8 @@ func indexRunOutcomes(snapshot *argo.Snapshot, plan *experiment.Plan) map[string
 			outcomes[run.ID] = node.Phase
 			continue
 		}
-		for i, stage := range []string{worker.Precompute, worker.Simulation} {
-			if node, ok := nodes[fmt.Sprintf("%s[%d].%s", path, i, stage)]; ok && (node.Phase == "Failed" || node.Phase == "Error") {
+		for _, stage := range snapshotStages(snapshot) {
+			if node, ok := nodes[stageNodePath(snapshot, root, stage)]; ok && (node.Phase == "Failed" || node.Phase == "Error") {
 				outcomes[run.ID] = node.Phase
 			}
 		}
@@ -423,7 +423,7 @@ func runCombinedResults(ctx context.Context, c config.Config, name string, out i
 		var summary worker.Summary
 		stage := worker.Simulation
 		err := store.GetJSON(ctx, a.ResultPrefix+"/"+run.ID+"/summary.json", &summary)
-		if storage.IsNotFound(err) {
+		if storage.IsNotFound(err) && !run.SkipPrecompute {
 			stage = worker.Precompute
 			err = store.GetJSON(ctx, a.ResultPrefix+"/"+run.ID+"/precompute/summary.json", &summary)
 		}

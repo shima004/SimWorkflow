@@ -26,13 +26,19 @@ func Prepare(ctx context.Context, root string, c Config) error {
 	if c.TimeoutSeconds <= 0 || c.Run.ID == "" || (c.Stage != Precompute && c.Stage != Simulation) {
 		return errors.New("invalid run configuration")
 	}
+	if c.Run.SkipPrecompute {
+		// Python ADF treats even an empty role directory as precomputed data.
+		if _, err := os.Lstat(filepath.Join(root, "precompute")); !os.IsNotExist(err) {
+			return errors.New("simulation without precompute requires a clean work directory")
+		}
+	}
 	if err := os.MkdirAll(root, 0777); err != nil {
 		return err
 	}
 	if err := os.Chmod(root, 0777); err != nil {
 		return err
 	}
-	for _, dir := range []string{"state", "logs", "precompute", "modules"} {
+	for _, dir := range []string{"state", "logs", "modules"} {
 		path := filepath.Join(root, dir)
 		if err := os.MkdirAll(path, 0777); err != nil {
 			return err
@@ -41,8 +47,12 @@ func Prepare(ctx context.Context, root string, c Config) error {
 			return err
 		}
 	}
+	directories := []string{"modules"}
+	if !c.Run.SkipPrecompute {
+		directories = append(directories, "precompute")
+	}
 	for _, role := range experiment.Roles() {
-		for _, directory := range []string{"modules", "precompute"} {
+		for _, directory := range directories {
 			path := filepath.Join(root, directory, role)
 			if err := os.MkdirAll(path, 0777); err != nil {
 				return err
@@ -52,7 +62,10 @@ func Prepare(ctx context.Context, root string, c Config) error {
 			}
 		}
 	}
-	if c.Stage == Precompute {
+	if c.Run.SkipPrecompute && !validStageTransfers(c, c.Stage) {
+		return errors.New("invalid precompute transfers for run configuration")
+	}
+	if c.Stage == Precompute || c.Run.SkipPrecompute {
 		c.Deadline = time.Now().UTC().Add(time.Duration(c.TimeoutSeconds) * time.Second)
 	} else if err := restoreHandoff(ctx, root, &c); err != nil {
 		return err
@@ -79,7 +92,7 @@ func Prepare(ctx context.Context, root string, c Config) error {
 		return errors.New("map archive exceeds 2GiB limit")
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
-	if c.Stage == Simulation && c.MapSHA256 != digest {
+	if c.Stage == Simulation && !c.Run.SkipPrecompute && c.MapSHA256 != digest {
 		return errors.New("map archive changed since precompute")
 	}
 	if expected := c.Run.Map.ExpectedSHA256(); expected != "" && expected != digest {

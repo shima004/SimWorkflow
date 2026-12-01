@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -25,8 +26,8 @@ func findRunWrapperFailure(snapshot *argo.Snapshot, runID string, failures map[s
 		}
 	}
 	path := snapshot.Metadata.Name + "." + root
-	for i, stage := range []string{worker.Simulation, worker.Precompute} {
-		if node, ok := failures[fmt.Sprintf("%s[%d].%s", path, 1-i, stage)]; ok {
+	for _, stage := range slices.Backward(snapshotStages(snapshot)) {
+		if node, ok := failures[stageNodePath(snapshot, root, stage)]; ok {
 			return stage, node, true
 		}
 	}

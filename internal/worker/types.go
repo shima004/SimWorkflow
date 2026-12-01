@@ -13,10 +13,20 @@ import (
 	"simworkflow/internal/storage"
 )
 
+const SkipPrecomputeCapabilityLabel = "io.simworkflow.skip-precompute"
+
 const (
 	Precompute = "precompute"
 	Simulation = "simulation"
 )
+
+// Stages returns the workflow steps in execution order.
+func Stages(skipPrecompute bool) []string {
+	if skipPrecompute {
+		return []string{Simulation}
+	}
+	return []string{Precompute, Simulation}
+}
 
 type Config struct {
 	ProgressUpload     *storage.Transfer `json:"progressUpload,omitempty"`

@@ -135,6 +135,13 @@ func validBundleConfig(c Config, executionID, stage, runID string) bool {
 	if c.ExecutionID != executionID || c.Stage != stage || c.Run.ID != runID || c.TimeoutSeconds <= 0 {
 		return false
 	}
+	return validStageTransfers(c, stage)
+}
+
+func validStageTransfers(c Config, stage string) bool {
+	if c.Run.SkipPrecompute {
+		return stage == Simulation && c.PrecomputeUpload == nil && c.PrecomputeDownload == nil
+	}
 	if stage == Precompute {
 		return c.PrecomputeUpload != nil && c.PrecomputeDownload == nil
 	}

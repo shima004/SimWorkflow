@@ -42,6 +42,7 @@ type Metadata struct {
 	HelperConfigBundle   bool                   `json:"helperConfigBundle,omitempty"`
 	HelperConfigSequence bool                   `json:"helperConfigSequence,omitempty"`
 	HelperDevelopData    bool                   `json:"helperDevelopData,omitempty"`
+	HelperSkipPrecompute bool                   `json:"helperSkipPrecompute,omitempty"`
 	HelperResultZIP      bool                   `json:"helperResultZIP,omitempty"`
 	Images               map[string]string      `json:"images"`
 	Definition           *experiment.Experiment `json:"definition,omitempty"`
@@ -80,7 +81,11 @@ func Capture(ctx context.Context, c config.Config, input *experiment.Experiment,
 	meta.HelperConfigBundle = helperConfig.Config.Labels[worker.ConfigBundleCapabilityLabel] == "v1"
 	meta.HelperConfigSequence = meta.HelperConfigBundle && helperConfig.Config.Labels[worker.ConfigSequenceCapabilityLabel] == "v1"
 	meta.HelperDevelopData = helperConfig.Config.Labels[worker.DevelopDataCapabilityLabel] == "v1"
+	meta.HelperSkipPrecompute = helperConfig.Config.Labels[worker.SkipPrecomputeCapabilityLabel] == "v1"
 	meta.HelperResultZIP = helperConfig.Config.Labels[worker.ResultZIPCapabilityLabel] == "v1"
+	if e.Spec.Execution.SkipPrecompute && !meta.HelperSkipPrecompute {
+		return nil, meta, errors.New("helper does not support skipPrecompute; use an updated helper image")
+	}
 	mode := "s3"
 	if meta.HelperConfigBundle {
 		mode = "s3-bundle"

@@ -10,6 +10,7 @@ FROM alpine:3.23
 LABEL io.simworkflow.config-bundle="v1" \
       io.simworkflow.config-sequence="v1" \
       io.simworkflow.develop-data="v1" \
+      io.simworkflow.skip-precompute="v1" \
       io.simworkflow.result-zip="v1" \
       org.opencontainers.image.source="https://github.com/shima004/SimWorkflow" \
       org.opencontainers.image.title="SimWorkflow worker" \

@@ -38,12 +38,18 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 	if options.HelperImage == "" || options.Namespace == "" || options.ServiceAccount == "" || len(configs) != len(plan.Runs) {
 		return nil, errors.New("workflow requires helper image, namespace, service account and one configuration per run")
 	}
+	skip := plan.SkipPrecompute()
+	stages := worker.Stages(skip)
 	bundled := options.PrecomputeBundle != nil || options.SimulationBundle != nil
 	if options.Sequences && !bundled {
 		return nil, errors.New("sequence workflows require verified stage bundles")
 	}
-	if bundled && (options.PrecomputeBundle == nil || options.SimulationBundle == nil || options.PrecomputeBundle.URL == "" || options.SimulationBundle.URL == "" || !experiment.ValidSHA256(options.PrecomputeBundle.SHA256) || !experiment.ValidSHA256(options.SimulationBundle.SHA256) || options.ExecutionID == "") {
-		return nil, errors.New("workflow requires both stage bundle URLs, SHA-256 hashes and execution identity")
+	validBundle := func(ref *worker.ConfigBundleReference) bool {
+		return ref != nil && ref.URL != "" && experiment.ValidSHA256(ref.SHA256)
+	}
+	if bundled && (!validBundle(options.SimulationBundle) || options.ExecutionID == "" ||
+		(!skip && !validBundle(options.PrecomputeBundle)) || (skip && options.PrecomputeBundle != nil)) {
+		return nil, errors.New("workflow requires bundle URLs and SHA-256 hashes for its stages and an execution identity")
 	}
 	tasks := []any{}
 	sequenceTasks := map[string]map[string]any{}
@@ -72,18 +78,33 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 	}
 	for i, run := range plan.Runs {
 		pair := configs[i]
-		if pair.Precompute.Stage != worker.Precompute || pair.Simulation.Stage != worker.Simulation || pair.Precompute.PrecomputeUpload == nil || pair.Precompute.PrecomputeDownload != nil || pair.Simulation.PrecomputeDownload == nil || pair.Simulation.PrecomputeUpload != nil {
-			return nil, errors.New("workflow requires scoped precompute upload and simulation download configurations")
+		simulation := pair.Simulation
+		if run.SkipPrecompute != skip || simulation.Run.SkipPrecompute != skip || simulation.Stage != worker.Simulation ||
+			simulation.PrecomputeUpload != nil || (simulation.PrecomputeDownload == nil) != skip {
+			return nil, errors.New("invalid simulation configuration for the plan's precompute mode")
 		}
-		if pair.Precompute.TimeoutSeconds <= 0 || pair.Precompute.TimeoutSeconds != pair.Simulation.TimeoutSeconds {
+		if simulation.TimeoutSeconds <= 0 || (!skip && simulation.TimeoutSeconds != pair.Precompute.TimeoutSeconds) {
 			return nil, errors.New("stage timeouts must be equal and positive")
 		}
-		if bundled && (pair.PrecomputeURL != "" || pair.SimulationURL != "") {
-			return nil, errors.New("bundle and individual configuration URLs cannot be mixed")
+		if !skip && (pair.Precompute.Stage != worker.Precompute || pair.Precompute.Run.SkipPrecompute ||
+			pair.Precompute.PrecomputeUpload == nil || pair.Precompute.PrecomputeDownload != nil) {
+			return nil, errors.New("workflow requires a scoped precompute upload configuration")
 		}
-		shared := bundled || pair.PrecomputeURL != "" && pair.SimulationURL != ""
+		if (bundled && (pair.PrecomputeURL != "" || pair.SimulationURL != "")) ||
+			(skip && pair.PrecomputeURL != "") || (!skip && (pair.PrecomputeURL == "") != (pair.SimulationURL == "")) {
+			return nil, errors.New("inconsistent stage configuration URLs")
+		}
+		shared := bundled || pair.SimulationURL != ""
 		steps := []any{}
-		for _, c := range []worker.Config{pair.Precompute, pair.Simulation} {
+		stageParameters := []any{}
+		stageArguments := []any{}
+		for _, stage := range stages {
+			c, configURL := pair.Simulation, pair.SimulationURL
+			if stage == worker.Precompute {
+				c, configURL = pair.Precompute, pair.PrecomputeURL
+			}
+			stageParameters = append(stageParameters, map[string]any{"name": stage + "-url"})
+			stageArguments = append(stageArguments, map[string]any{"name": stage + "-url", "value": configURL})
 			if c.Run.ID != run.ID {
 				return nil, errors.New("worker configuration does not match plan")
 			}
@@ -92,10 +113,6 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 				return nil, err
 			}
 			env := map[string]any{"name": "SIMWORKFLOW_RUN", "value": string(encoded)}
-			configURL := pair.PrecomputeURL
-			if c.Stage == worker.Simulation {
-				configURL = pair.SimulationURL
-			}
 			if configURL != "" {
 				env = map[string]any{"name": "SIMWORKFLOW_RUN_URL", "value": configURL}
 			}
@@ -158,7 +175,7 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 		wrapper := map[string]any{"name": run.ID, "steps": steps}
 		task := map[string]any{"name": run.ID, "template": run.ID}
 		if shared {
-			wrapper["inputs"] = map[string]any{"parameters": []any{map[string]any{"name": "precompute-url"}, map[string]any{"name": "simulation-url"}}}
+			wrapper["inputs"] = map[string]any{"parameters": stageParameters}
 			if bundled {
 				wrapper["inputs"] = map[string]any{"parameters": []any{map[string]any{"name": "run-id"}}}
 			}
@@ -170,10 +187,7 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 				return nil, err
 			}
 			task["template"] = name
-			task["arguments"] = map[string]any{"parameters": []any{
-				map[string]any{"name": "precompute-url", "value": pair.PrecomputeURL},
-				map[string]any{"name": "simulation-url", "value": pair.SimulationURL},
-			}}
+			task["arguments"] = map[string]any{"parameters": stageArguments}
 			if bundled {
 				task["arguments"] = map[string]any{"parameters": []any{map[string]any{"name": "run-id", "value": run.ID}}}
 			}
@@ -205,20 +219,28 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 		name = strings.TrimRight(name[:48], "-")
 	}
 	waves := (len(configs)-1)/plan.MaxParallelRuns + 1
-	deadline := int64(waves) * (configs[0].Precompute.TimeoutSeconds + 360)
+	deadline := int64(waves) * (configs[0].Simulation.TimeoutSeconds + int64(len(stages))*180)
 	spec := map[string]any{"entrypoint": "experiment", "activeDeadlineSeconds": deadline, "serviceAccountName": options.ServiceAccount, "parallelism": plan.MaxParallelRuns, "nodeSelector": map[string]string{"kubernetes.io/arch": "amd64"}, "volumes": []any{map[string]any{"name": "work", "emptyDir": map[string]any{}}, map[string]any{"name": "tools", "emptyDir": map[string]any{}}}, "templates": templates}
 	// Retain completed Pods briefly for diagnosis, regardless of success or
 	// failure, and keep the Workflow available to status/download/retry.
 	spec["podGC"] = map[string]any{"strategy": "OnPodCompletion", "deleteDelayDuration": "10m"}
 	if bundled {
-		spec["arguments"] = map[string]any{"parameters": []any{
-			map[string]any{"name": "precompute-bundle-url", "value": options.PrecomputeBundle.URL},
-			map[string]any{"name": "precompute-bundle-sha256", "value": options.PrecomputeBundle.SHA256},
-			map[string]any{"name": "simulation-bundle-url", "value": options.SimulationBundle.URL},
-			map[string]any{"name": "simulation-bundle-sha256", "value": options.SimulationBundle.SHA256},
-		}}
+		parameters := []any{}
+		for _, stage := range stages {
+			ref := options.SimulationBundle
+			if stage == worker.Precompute {
+				ref = options.PrecomputeBundle
+			}
+			parameters = append(parameters,
+				map[string]any{"name": stage + "-bundle-url", "value": ref.URL},
+				map[string]any{"name": stage + "-bundle-sha256", "value": ref.SHA256})
+		}
+		spec["arguments"] = map[string]any{"parameters": parameters}
 	}
 	annotations := map[string]string{"simworkflow.io/execution-id": options.ExecutionID, "simworkflow.io/result-prefix": options.ResultPrefix}
+	if skip {
+		annotations["simworkflow.io/skip-precompute"] = "true"
+	}
 	if options.Sequences {
 		annotations["simworkflow.io/run-sequences"] = "v1"
 	}

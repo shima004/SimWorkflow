@@ -105,8 +105,10 @@ func prepareAgent(root string, c Config, role string) (string, error) {
 				return "", errors.New("agent precompute path already exists")
 			}
 		}
-		if err := os.Symlink(rolePrecompute(root, role), path); err != nil {
-			return "", err
+		if !c.Run.SkipPrecompute {
+			if err := os.Symlink(rolePrecompute(root, role), path); err != nil {
+				return "", err
+			}
 		}
 	}
 	return output, nil
@@ -247,7 +249,7 @@ func runAgent(ctx context.Context, root string, c Config, role string) error {
 				return errors.New("precompute agent produced no data")
 			}
 		}
-		if phase == "simulation" && platoons > 0 {
+		if phase == "simulation" && platoons > 0 && !c.Run.SkipPrecompute {
 			if err := verifyResumed(root, c.Run.Configuration.Runtime, counts, role); err != nil {
 				return err
 			}

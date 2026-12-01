@@ -117,7 +117,7 @@ func runRemote(args []string, c config.Config, out, errOut io.Writer, loadWatch 
 				for _, run := range plan.Runs {
 					var summary worker.Summary
 					if err := store.GetJSON(ctx, prefix+"/"+run.ID+"/summary.json", &summary); err != nil {
-						if !storage.IsNotFound(err) {
+						if !storage.IsNotFound(err) || run.SkipPrecompute {
 							return fmt.Errorf("result for %s is not available: %w", run.ID, err)
 						}
 						if err := store.GetJSON(ctx, prefix+"/"+run.ID+"/precompute/summary.json", &summary); err != nil {
@@ -254,6 +254,9 @@ func submitPlan(ctx context.Context, c config.Config, plan *experiment.Plan, hel
 			}
 		}
 	}
+	if plan.SkipPrecompute() && !meta.HelperSkipPrecompute {
+		return errors.New("helper does not support skipPrecompute; use an updated helper image")
+	}
 	meta.ConfigStorage = configStorage
 	bundleFormat, bundleName := "tar.gz", "bundle.tar.gz"
 	if meta.HelperResultZIP {
@@ -275,6 +278,7 @@ func submitPlan(ctx context.Context, c config.Config, plan *experiment.Plan, hel
 	}
 	executionID := hex.EncodeToString(random[:])
 	prefix := "experiments/" + executionID
+	stages := worker.Stages(plan.SkipPrecompute())
 	configs := make([]workflow.RunConfig, 0, len(plan.Runs))
 	sources := []string{}
 	seenSources := map[string]bool{}
@@ -301,7 +305,7 @@ func submitPlan(ctx context.Context, c config.Config, plan *experiment.Plan, hel
 		mapTransfer := downloads[run.Map.Location()]
 		resultPrefix := prefix + "/" + run.ID
 		pair := workflow.RunConfig{}
-		for _, stage := range []string{worker.Precompute, worker.Simulation} {
+		for _, stage := range stages {
 			stagePrefix := resultPrefix
 			if stage == worker.Precompute {
 				stagePrefix += "/precompute"
@@ -328,11 +332,13 @@ func submitPlan(ctx context.Context, c config.Config, plan *experiment.Plan, hel
 				c.PrecomputeUpload = &transfer
 				pair.Precompute = c
 			} else {
-				transfer, err := store.SignDownload(ctx, store.Bucket, key)
-				if err != nil {
-					return err
+				if !run.SkipPrecompute {
+					transfer, err := store.SignDownload(ctx, store.Bucket, key)
+					if err != nil {
+						return err
+					}
+					c.PrecomputeDownload = &transfer
 				}
-				c.PrecomputeDownload = &transfer
 				pair.Simulation = c
 			}
 			if configStorage == "s3" {
@@ -357,7 +363,7 @@ func submitPlan(ctx context.Context, c config.Config, plan *experiment.Plan, hel
 	options := workflow.Options{Namespace: c.Argo.Namespace, HelperImage: helper, ServiceAccount: account, ExecutionID: executionID, ResultPrefix: prefix}
 	options.Sequences = configStorage == "s3-sequence"
 	if configStorage == "s3-bundle" || configStorage == "s3-sequence" {
-		for _, stage := range []string{worker.Precompute, worker.Simulation} {
+		for _, stage := range stages {
 			stageConfigs := make([]worker.Config, len(configs))
 			for i, pair := range configs {
 				stageConfigs[i] = pair.Precompute
