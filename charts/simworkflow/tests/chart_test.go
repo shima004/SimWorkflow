@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -69,8 +70,34 @@ func section(t *testing.T, document map[string]any, key string) map[string]any {
 	return value
 }
 
+func checkDatabaseSecretRBAC(t *testing.T, docs []map[string]any, secret string) {
+	t.Helper()
+	role := find(t, docs, "Role", "lab-argo-db")
+	binding := find(t, docs, "RoleBinding", "lab-argo-db")
+	for _, doc := range []map[string]any{role, binding} {
+		if doc["metadata"].(map[string]any)["namespace"] != "experiments" {
+			t.Fatal("database Secret permissions must be in the release namespace", doc)
+		}
+	}
+	wantRules := []any{map[string]any{
+		"apiGroups": []any{""}, "resources": []any{"secrets"},
+		"resourceNames": []any{secret}, "verbs": []any{"get"},
+	}}
+	if !reflect.DeepEqual(role["rules"], wantRules) {
+		t.Fatal("expected read access to the configured database Secret", role["rules"])
+	}
+	wantSubjects := []any{
+		map[string]any{"kind": "ServiceAccount", "name": "lab-argo-workflows-workflow-controller", "namespace": "experiments"},
+		map[string]any{"kind": "ServiceAccount", "name": "lab-argo-workflows-server", "namespace": "experiments"},
+	}
+	if !reflect.DeepEqual(binding["subjects"], wantSubjects) || binding["roleRef"].(map[string]any)["name"] != "lab-argo-db" {
+		t.Fatal("expected the controller and server to receive database Secret access", binding)
+	}
+}
+
 func TestBundledServicesAndDatabaseWiring(t *testing.T) {
 	docs := render(t)
+	checkDatabaseSecretRBAC(t, docs, "simworkflow-postgresql-credentials")
 	controller := find(t, docs, "ConfigMap", "lab-argo-workflows-workflow-controller-configmap")
 	settings := section(t, controller, "config")
 	persistence := settings["persistence"].(map[string]any)
@@ -140,6 +167,7 @@ func TestExistingServicesDoNotCreateWorkloads(t *testing.T) {
 
 func TestExternalDatabaseAndDisabledOffloading(t *testing.T) {
 	docs := render(t, "-f", "../examples/external-postgresql.yaml", "--set", "postgresql.externalPort=5433")
+	checkDatabaseSecretRBAC(t, docs, "argo-database-credentials")
 	settings := section(t, find(t, docs, "ConfigMap", "lab-argo-workflows-workflow-controller-configmap"), "config")
 	db := settings["persistence"].(map[string]any)["postgresql"].(map[string]any)
 	if db["host"] != "postgres.example.com" || db["port"] != 5433 || db["ssl"] != true || db["passwordSecret"].(map[string]any)["name"] != "argo-database-credentials" {
@@ -149,6 +177,11 @@ func TestExternalDatabaseAndDisabledOffloading(t *testing.T) {
 	settings = section(t, find(t, docs, "ConfigMap", "lab-argo-workflows-workflow-controller-configmap"), "config")
 	if settings["persistence"] != nil {
 		t.Fatal("persistence explicitly disabled", settings)
+	}
+	for _, doc := range docs {
+		if doc["metadata"].(map[string]any)["name"] == "lab-argo-db" {
+			t.Fatal("disabled persistence must not grant database Secret access", doc)
+		}
 	}
 }
 

@@ -1,0 +1,41 @@
+{{- if and .Values.argo.enabled .Values.argo.persistence.enabled }}
+{{- $argo := index .Subcharts "argo-workflows" -}}
+{{- $controller := $argo.Values.controller.rbac.create -}}
+{{- $server := and $argo.Values.server.enabled $argo.Values.server.rbac.create -}}
+{{- if or $controller $server }}
+{{- $name := printf "%s-argo-db" (include "simworkflow.name" .) -}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "simworkflow.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [{{ .Values.postgresql.existingSecret | quote }}]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "simworkflow.labels" . | nindent 4 }}
+subjects:
+  {{- if $controller }}
+  - kind: ServiceAccount
+    name: {{ include "argo-workflows.controllerServiceAccountName" $argo }}
+    namespace: {{ .Release.Namespace }}
+  {{- end }}
+  {{- if $server }}
+  - kind: ServiceAccount
+    name: {{ include "argo-workflows.serverServiceAccountName" $argo }}
+    namespace: {{ .Release.Namespace }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+{{- end }}
+{{- end }}

@@ -111,7 +111,7 @@ cli:
   httpTimeout: 30s
 
 # Passed through to the pinned upstream Argo chart. The parent supplies its
-# controller ConfigMap to connect PostgreSQL using release-specific names.
+# controller ConfigMap and Secret read permissions using postgresql.existingSecret.
 argo-workflows:
   singleNamespace: true
   createAggregateRoles: false
