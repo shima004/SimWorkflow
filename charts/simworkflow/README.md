@@ -80,6 +80,15 @@ helm upgrade --install simworkflow ./charts/simworkflow \
 
 **S3の `s3.externalURL` はCLIと実験Podの両方から、`registry.externalURL` はCLI・Dockerのビルド環境・全実験ノードから到達できるURLにします。** `localhost` のport-forwardはS3の署名付きURLやノードのimage pullには使えません。IngressはS3のHostとパスを書き換えずに転送し、TLS証明書をCLI・Pod・ノードで信頼できるようにします。
 
+既存のK3sノードでHTTPレジストリを使う場合は、[Ansible playbook](../../ops/ansible/k3s-http-registry.yml) を実行できます。インベントリの `k3s_nodes` グループに、実験Podを実行するserver・agentを登録します。 `registry_host` にはイメージ名と同じホスト名とポートを指定します。
+
+```sh
+ansible-playbook -i inventory.ini ops/ansible/k3s-http-registry.yml \
+  -e registry_host=registry.lab.example:30500 --check
+ansible-playbook -i inventory.ini ops/ansible/k3s-http-registry.yml \
+  -e registry_host=registry.lab.example:30500
+```
+
 URLを空にすると生成したCLI設定は `.svc` の内部URLを使います。これはクラスタ内でCLIを使う場合向けです。外部のCLIでは公開URLを指定します。`s3.externalURL` は外部S3を使う指定にも使いますが、それだけではRustFSは無効になりません。無効化は `s3.enabled: false` です。
 
 ## CLIを接続する

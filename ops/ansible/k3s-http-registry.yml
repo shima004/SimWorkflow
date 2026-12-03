@@ -1,0 +1,88 @@
+---
+- name: Configure an HTTP registry on existing K3s nodes
+  hosts: k3s_nodes
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  vars:
+    registries_path: /etc/rancher/k3s/registries.yaml
+    registry_endpoint: "http://{{ registry_host }}"
+
+  tasks:
+    - name: Validate the registry address
+      ansible.builtin.assert:
+        that:
+          - registry_host is defined
+          - registry_host is string
+          - registry_host is match('^(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?\Z')
+          - "'.' in registry_host or ':' in registry_host"
+        fail_msg: Set registry_host to the host and optional port used in image names.
+
+    - name: Detect the K3s systemd service
+      ansible.builtin.service_facts:
+
+    - name: Find the running K3s unit
+      ansible.builtin.set_fact:
+        k3s_running_units: >-
+          {{ ansible_facts.services | dict2items
+             | selectattr('key', 'in', ['k3s.service', 'k3s-agent.service'])
+             | selectattr('value.source', 'equalto', 'systemd')
+             | selectattr('value.state', 'equalto', 'running')
+             | map(attribute='key') | list }}
+
+    - name: Require exactly one running K3s unit
+      ansible.builtin.assert:
+        that: k3s_running_units | length == 1
+        fail_msg: Expected one running k3s.service or k3s-agent.service on this node.
+
+    - name: Check whether registries.yaml exists
+      ansible.builtin.stat:
+        path: "{{ registries_path }}"
+        follow: true
+      register: registries_file
+
+    - name: Read existing registry settings
+      ansible.builtin.slurp:
+        src: "{{ registries_path }}"
+      register: registries_data
+      when: registries_file.stat.exists
+      no_log: true
+
+    - name: Parse the existing registry settings
+      ansible.builtin.set_fact:
+        registry_settings: >-
+          {{ (registries_data.content | default('') | b64decode | from_yaml)
+             | default({}, true) }}
+      no_log: true
+
+    - name: Preserve the existing endpoints for this registry
+      ansible.builtin.set_fact:
+        registry_endpoints: >-
+          {{ ((registry_settings.mirrors | default({}, true))[registry_host]
+              | default({}, true)).endpoint | default([], true) }}
+      no_log: true
+
+    - name: Write registry settings when the HTTP endpoint is missing
+      ansible.builtin.copy:
+        dest: "{{ registries_path }}"
+        content: >-
+          {{ registry_settings | combine(
+               {'mirrors': {registry_host: {'endpoint': [registry_endpoint] + registry_endpoints}}},
+               recursive=true) | to_nice_yaml(indent=2, width=4096) }}
+        owner: root
+        group: root
+        mode: '0600'
+        follow: true
+        backup: true
+      when: registry_endpoint not in registry_endpoints
+      diff: false
+      no_log: true
+      notify: Restart K3s
+
+  handlers:
+    - name: Restart K3s
+      ansible.builtin.systemd_service:
+        name: "{{ k3s_running_units | first }}"
+        state: restarted
