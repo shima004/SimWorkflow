@@ -1,0 +1,166 @@
+---
+- name: Validate the single-server K3s inventory
+  hosts: k3s_nodes
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: Require one server and separate agent hosts
+      ansible.builtin.assert:
+        that:
+          - groups.get('k3s_server', []) | length == 1
+          - groups['k3s_server'] | intersect(groups.get('k3s_agents', [])) | length == 0
+          - groups['k3s_nodes'] | difference(groups['k3s_server'] + groups.get('k3s_agents', [])) | length == 0
+          - (groups['k3s_server'] + groups.get('k3s_agents', [])) | difference(groups['k3s_nodes']) | length == 0
+        fail_msg: Define one k3s_server, optional k3s_agents, and both as children of k3s_nodes.
+      run_once: true
+
+- name: Install and start the K3s server
+  hosts: k3s_server
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+
+  vars:
+    api_host: "{{ k3s_api_host | default(ansible_host | default(inventory_hostname)) }}"
+    node_name: "{{ k3s_node_name | default(inventory_hostname | lower) }}"
+
+  tasks:
+    - name: Install the server on a new node
+      when: not ansible_check_mode
+      block:
+        - name: Check for the server service
+          ansible.builtin.stat:
+            path: /etc/systemd/system/k3s.service
+          register: k3s_server_unit
+
+        - name: Download the K3s installer
+          ansible.builtin.get_url:
+            url: https://get.k3s.io
+            dest: /var/tmp/simworkflow-k3s-install.sh
+            owner: root
+            group: root
+            mode: '0700'
+          when: not k3s_server_unit.stat.exists
+
+        - name: Install K3s in server mode
+          ansible.builtin.command:
+            argv:
+              - /bin/sh
+              - /var/tmp/simworkflow-k3s-install.sh
+              - server
+              - --tls-san
+              - "{{ api_host }}"
+            creates: /etc/systemd/system/k3s.service
+          environment:
+            INSTALL_K3S_VERSION: "{{ k3s_version | default('') }}"
+            INSTALL_K3S_SKIP_START: "true"
+            K3S_NODE_NAME: "{{ node_name }}"
+
+        - name: Enable and start the server service
+          ansible.builtin.systemd_service:
+            name: k3s.service
+            enabled: true
+            state: started
+
+        - name: Wait for the Kubernetes API
+          ansible.builtin.command:
+            argv: [/usr/local/bin/k3s, kubectl, --request-timeout=5s, get, --raw=/readyz]
+          register: k3s_api
+          changed_when: false
+          until: k3s_api.rc == 0
+          retries: 30
+          delay: 5
+
+        - name: Read the installed K3s version for new agents
+          ansible.builtin.command:
+            argv: [/usr/local/bin/k3s, --version]
+          register: k3s_server_version
+          changed_when: false
+
+        - name: Wait for the server node to become Ready
+          ansible.builtin.command:
+            argv:
+              - /usr/local/bin/k3s
+              - kubectl
+              - wait
+              - --for=condition=Ready
+              - --timeout=10s
+              - "node/{{ node_name }}"
+          register: k3s_server_ready
+          changed_when: false
+          until: k3s_server_ready.rc == 0
+          retries: 30
+          delay: 5
+
+- name: Join the K3s agents
+  hosts: k3s_agents
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+
+  vars:
+    server_host: "{{ groups['k3s_server'] | first }}"
+    api_host: "{{ hostvars[server_host].k3s_api_host | default(hostvars[server_host].ansible_host | default(server_host)) }}"
+    node_name: "{{ k3s_node_name | default(inventory_hostname | lower) }}"
+
+  tasks:
+    - name: Join agents and verify node readiness
+      when: not ansible_check_mode
+      block:
+        - name: Check for the agent service
+          ansible.builtin.stat:
+            path: /etc/systemd/system/k3s-agent.service
+          register: k3s_agent_unit
+
+        - name: Install the agent on a new node
+          when: not k3s_agent_unit.stat.exists
+          block:
+            - name: Read the agent join token from the server
+              ansible.builtin.slurp:
+                src: /var/lib/rancher/k3s/server/agent-token
+              delegate_to: "{{ server_host }}"
+              register: k3s_join_token
+              no_log: true
+
+            - name: Download the K3s installer
+              ansible.builtin.get_url:
+                url: https://get.k3s.io
+                dest: /var/tmp/simworkflow-k3s-install.sh
+                owner: root
+                group: root
+                mode: '0700'
+
+            - name: Install K3s in agent mode
+              ansible.builtin.command:
+                argv: [/bin/sh, /var/tmp/simworkflow-k3s-install.sh, agent]
+                creates: /etc/systemd/system/k3s-agent.service
+              environment:
+                INSTALL_K3S_VERSION: "{{ hostvars[server_host].k3s_server_version.stdout_lines[0].split()[2] }}"
+                INSTALL_K3S_SKIP_START: "true"
+                K3S_URL: "https://{{ api_host }}:6443"
+                K3S_TOKEN: "{{ k3s_join_token.content | b64decode | trim }}"
+                K3S_NODE_NAME: "{{ node_name }}"
+              no_log: true
+
+        - name: Enable and start the agent service
+          ansible.builtin.systemd_service:
+            name: k3s-agent.service
+            enabled: true
+            state: started
+
+        - name: Wait for the agent to become Ready
+          ansible.builtin.command:
+            argv:
+              - /usr/local/bin/k3s
+              - kubectl
+              - wait
+              - --for=condition=Ready
+              - --timeout=10s
+              - "node/{{ node_name }}"
+          delegate_to: "{{ server_host }}"
+          register: k3s_agent_ready
+          changed_when: false
+          until: k3s_agent_ready.rc == 0
+          retries: 30
+          delay: 5
