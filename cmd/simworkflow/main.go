@@ -39,7 +39,7 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 	configFile := flags.String("config", "", "config YAML file (default: user configuration directory/simworkflow/config.yaml; empty disables YAML loading)")
 	showVersion := flags.Bool("version", false, "print version and source commit")
 	flags.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: simworkflow [--config FILE] [-env-file .env] config <init|path|check> [options]\n       simworkflow [--config FILE] [-env-file .env] experiment <validate|plan|modules|render|submit|list|stop|status|results|compare|download|retry|export|reproduce> [options]\n       simworkflow [--config FILE] [-env-file .env] map <register|list|inspect> [options]")
+		fmt.Fprintln(errOut, "Usage: simworkflow [--config FILE] [-env-file .env] config <init|path|check> [options]\n       simworkflow [--config FILE] [-env-file .env] experiment <validate|plan|modules|render|submit|list|stop|delete|status|results|compare|download|retry|export|reproduce> [options]\n       simworkflow [--config FILE] [-env-file .env] map <register|list|inspect> [options]")
 		flags.PrintDefaults()
 		fmt.Fprintln(errOut, "       simworkflow credentials <set|status|delete> [argo|s3|registry] [options]")
 		fmt.Fprintln(errOut, "       simworkflow [--config FILE] [--env-file FILE] agent build [options] [CONTEXT]")
@@ -135,7 +135,9 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 		}
 		if mode, _ := get("CREDENTIALS_STORE"); mode == "keyring" && resolveCredentials {
 			targets := credentials.Targets()
-			if target != "" {
+			if target == "argo-s3" {
+				targets = []string{"argo", "s3"}
+			} else if target != "" {
 				targets = []string{target}
 			}
 			get, err = store.ResolveTargets(get, lookup, targets)
@@ -163,6 +165,15 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 		if target == "s3" {
 			return config.LoadS3(get)
 		}
+		if target == "argo-s3" {
+			c, err := config.LoadArgo(get)
+			if err != nil {
+				return config.Config{}, err
+			}
+			s3Config, err := config.LoadS3(get)
+			c.S3 = s3Config.S3
+			return c, err
+		}
 		return config.Load(get)
 	}
 	if flags.NArg() >= 1 && flags.Arg(0) == "agent" {
@@ -183,6 +194,8 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 			target := ""
 			if flags.Arg(1) == "list" || flags.Arg(1) == "stop" {
 				target = "argo"
+			} else if flags.Arg(1) == "delete" {
+				target = "argo-s3"
 			}
 			c, err := loadConfig(target, true)
 			if err != nil {
