@@ -3,16 +3,6 @@ name: Release CLI binaries
 on:
   push:
     tags: ['v*']
-  pull_request:
-    paths:
-      - '.github/workflows/release.yml'
-      - '.github/workflows/helper-image.yml'
-      - 'scripts/**'
-      - 'docs/installation.md'
-      - 'cmd/**'
-      - 'internal/**'
-      - 'go.mod'
-      - 'go.sum'
 
 permissions:
   contents: read
@@ -37,7 +27,7 @@ jobs:
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Build all platforms and check native binary
         env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.0.0-ci' }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           python3 scripts/build-release.py --version "$RELEASE_TAG" --output dist
           (cd dist && sha256sum --check checksums.txt)
