@@ -43,6 +43,7 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 		flags.PrintDefaults()
 		fmt.Fprintln(errOut, "       simworkflow credentials <set|status|delete> [argo|s3|registry] [options]")
 		fmt.Fprintln(errOut, "       simworkflow [--config FILE] [--env-file FILE] agent build [options] [CONTEXT]")
+		fmt.Fprintln(errOut, "       simworkflow [--config FILE] [--env-file FILE] s3 usage [--prefix PREFIX] [--format text|json]")
 		fmt.Fprintln(errOut, "       simworkflow self-update [--check] [--prerelease] [--version TAG]")
 	}
 	if err := flags.Parse(args); err != nil {
@@ -159,10 +160,16 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 		if target == "argo" {
 			return config.LoadArgo(get)
 		}
+		if target == "s3" {
+			return config.LoadS3(get)
+		}
 		return config.Load(get)
 	}
 	if flags.NArg() >= 1 && flags.Arg(0) == "agent" {
 		return runAgent(flags.Args()[1:], func(push bool) (config.Config, error) { return loadConfig("registry", push) }, out, errOut)
+	}
+	if flags.NArg() >= 1 && flags.Arg(0) == "s3" {
+		return runS3(flags.Args()[1:], func() (config.Config, error) { return loadConfig("s3", true) }, out, errOut)
 	}
 	if flags.NArg() >= 1 && flags.Arg(0) == "map" {
 		c, err := loadConfig("", true)
