@@ -56,12 +56,8 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		SimScopeURL:     get("SIMSCOPE_URL", ""),
 		HelperImage:     get("SIMWORKFLOW_HELPER_IMAGE", ""),
 		Argo:            Argo{Server: get("ARGO_WORKFLOW_SERVER", ""), Namespace: get("ARGO_WORKFLOW_NAMESPACE", "argo"), Token: get("ARGO_WORKFLOW_TOKEN", "")},
-		S3: S3{
-			Endpoint: get("S3_ENDPOINT", ""), Region: get("S3_REGION", "us-east-1"),
-			Bucket: get("S3_BUCKET", ""), AccessKeyID: get("S3_ACCESS_KEY_ID", ""),
-			SecretAccessKey: get("S3_SECRET_ACCESS_KEY", ""), SessionToken: get("S3_SESSION_TOKEN", ""),
-		},
-		Registry: Registry{URL: get("REGISTRY_URL", ""), Username: get("REGISTRY_USERNAME", ""), Password: get("REGISTRY_PASSWORD", ""), Token: get("REGISTRY_TOKEN", "")},
+		S3:              s3Settings(get),
+		Registry:        Registry{URL: get("REGISTRY_URL", ""), Username: get("REGISTRY_USERNAME", ""), Password: get("REGISTRY_PASSWORD", ""), Token: get("REGISTRY_TOKEN", "")},
 	}
 	if c.CredentialStore != "keyring" && c.CredentialStore != "environment" {
 		return Config{}, fmt.Errorf("CREDENTIALS_STORE must be keyring or environment")
@@ -76,13 +72,11 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 			return Config{}, err
 		}
 	}
-	for _, entry := range []struct{ key, value string }{
-		{"ARGO_WORKFLOW_NAMESPACE", c.Argo.Namespace}, {"S3_REGION", c.S3.Region}, {"S3_BUCKET", c.S3.Bucket},
-		{"S3_ACCESS_KEY_ID", c.S3.AccessKeyID}, {"S3_SECRET_ACCESS_KEY", c.S3.SecretAccessKey},
-	} {
-		if strings.TrimSpace(entry.value) == "" {
-			return Config{}, fmt.Errorf("%s is required", entry.key)
-		}
+	if strings.TrimSpace(c.Argo.Namespace) == "" {
+		return Config{}, fmt.Errorf("ARGO_WORKFLOW_NAMESPACE is required")
+	}
+	if err := validateS3Fields(c.S3); err != nil {
+		return Config{}, err
 	}
 	if err := validateRegistryAuth(c.Registry); err != nil {
 		return Config{}, err
@@ -97,6 +91,56 @@ func Load(lookup func(string) (string, bool)) (Config, error) {
 		return Config{}, err
 	}
 	return c, nil
+}
+
+func s3Settings(get func(string, string) string) S3 {
+	return S3{
+		Endpoint: get("S3_ENDPOINT", ""), Region: get("S3_REGION", "us-east-1"),
+		Bucket: get("S3_BUCKET", ""), AccessKeyID: get("S3_ACCESS_KEY_ID", ""),
+		SecretAccessKey: get("S3_SECRET_ACCESS_KEY", ""), SessionToken: get("S3_SESSION_TOKEN", ""),
+	}
+}
+
+// LoadS3 loads the settings needed by commands that only access S3.
+func LoadS3(lookup func(string) (string, bool)) (Config, error) {
+	get := func(key, fallback string) string {
+		if value, ok := lookup(key); ok {
+			return value
+		}
+		return fallback
+	}
+	c := Config{CredentialStore: get("CREDENTIALS_STORE", "environment"), S3: s3Settings(get)}
+	if c.CredentialStore != "keyring" && c.CredentialStore != "environment" {
+		return Config{}, fmt.Errorf("CREDENTIALS_STORE must be keyring or environment")
+	}
+	if err := validateURL("S3_ENDPOINT", c.S3.Endpoint); err != nil {
+		return Config{}, err
+	}
+	if err := validateS3Fields(c.S3); err != nil {
+		return Config{}, err
+	}
+	var err error
+	c.S3.ForcePathStyle, err = strconv.ParseBool(get("S3_FORCE_PATH_STYLE", "true"))
+	if err != nil {
+		return Config{}, fmt.Errorf("S3_FORCE_PATH_STYLE must be a boolean")
+	}
+	c.HTTPTimeout, err = parseHTTPTimeout(get("HTTP_TIMEOUT", "30s"))
+	if err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+func validateS3Fields(s S3) error {
+	for _, entry := range []struct{ key, value string }{
+		{"S3_REGION", s.Region}, {"S3_BUCKET", s.Bucket},
+		{"S3_ACCESS_KEY_ID", s.AccessKeyID}, {"S3_SECRET_ACCESS_KEY", s.SecretAccessKey},
+	} {
+		if strings.TrimSpace(entry.value) == "" {
+			return fmt.Errorf("%s is required", entry.key)
+		}
+	}
+	return nil
 }
 
 func validateURL(key, value string) error {
