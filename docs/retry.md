@@ -1,6 +1,6 @@
-# 失敗した実行の再送信
+# 実行の再送信
 
-`experiment retry` は終了済みのWorkflowから失敗した実行を抽出し、新しいWorkflowへ送信します。各実行は「エージェント構成 × マップ × シード」の組み合わせです。
+`experiment retry` は終了済みのWorkflowから、失敗した実行または `--run` で指定した実行を選び、新しいWorkflowへ送信します。各実行は「エージェント構成 × マップ × シード」の組み合わせです。
 
 `WORKFLOW_NAME` は対象のWorkflow名へ置き換えてください。これは本実行の自動再試行とは別の操作です。再送信では事前計算からやり直し、新しいWorkflow名が表示されます。以後の監視には、その新しい名前を使います。
 
@@ -10,6 +10,12 @@ simworkflow experiment retry --dry-run WORKFLOW_NAME
 
 # 失敗分を再送信
 simworkflow experiment retry WORKFLOW_NAME
+
+# 指定した2件のrun IDを送信前に確認
+simworkflow experiment retry --dry-run --run RUN_ID_1,RUN_ID_2 WORKFLOW_NAME
+
+# 指定した1件だけを再送信（成功済みでも指定可）
+simworkflow experiment retry --run RUN_ID_1 WORKFLOW_NAME
 
 # 並列数・各実行のタイムアウトを変更して再送信
 simworkflow experiment retry \
@@ -24,9 +30,11 @@ simworkflow experiment retry --include-unfinished WORKFLOW_NAME
 
 ## 対象の選択と引き継ぐ設定
 
-本実行の最後のPodが `Failed`・`Error` の実行と、事前計算が `Failed`・`Error` で本実行へ進めなかった実行を選びます。Podを作成する前に実行単位・段階のテンプレートが失敗した場合も対象です。Argo内の自動再試行で成功した実行は選びません。未実行・スキップ・本実行に進めなかった実行は `--include-unfinished` で含めます。対象がなければ追加送信しません。
+`--run` には、指定したWorkflowの保存済み計画にあるrun IDを1件、またはカンマ区切りで複数指定します。run IDは `download` で取得した `runs.csv` などで確認でき、`--dry-run` では選択したrun IDが表示されます。成功済み・未完了を含め、指定したIDだけが対象です。`--include-unfinished` を併用しても対象は増えません。空欄や存在しないIDが1つでもある場合はエラーになり、送信しません。
 
-指定したWorkflow自身の失敗分だけが対象です。再送信先のWorkflow名を指定すれば、その再送信で失敗した分をさらに再送信できます。元のWorkflowを繰り返し指定すると、元のWorkflowの失敗分を再び送信します。他の再送信ですでに成功したかどうかによる対象の除外は行いません。
+`--run` を省略すると、本実行の最後のPodが `Failed`・`Error` の実行と、事前計算が `Failed`・`Error` で本実行へ進めなかった実行を選びます。Podを作成する前に実行単位・段階のテンプレートが失敗した場合も対象です。Argo内の自動再試行で成功した実行は選びません。未実行・スキップ・本実行に進めなかった実行は `--include-unfinished` で含めます。対象がなければ追加送信しません。
+
+対象は指定したWorkflowの計画に含まれる実行です。再送信先のWorkflowを指定した場合は、その部分計画から選びます。他の再送信ですでに成功したかどうかによる対象の除外は行いません。
 
 保存済みの計画から、イメージのdigest、マップとチェックサム、モジュール・グループの選択、シード、CPU・メモリ、収集対象を引き継ぎます。手元のYAMLや更新後のイメージタグからは再構築しません。実行計画上のrun IDは維持し、別の実行ID・保存先を作成します。**事前計算から毎回やり直し**、署名付きURLも発行し直します。
 

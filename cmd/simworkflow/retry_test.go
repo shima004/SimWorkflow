@@ -411,6 +411,41 @@ func TestRetryRejectsUnsafeOrUnfinishedSources(t *testing.T) {
 	}
 }
 
+func TestRetryExplicitRuns(t *testing.T) {
+	b, original := newRetryBackend(t)
+	success := original.Runs[0].ID
+	failed := original.Runs[2].ID
+	selection := failed + ", " + success + "," + failed
+	var out, errOut bytes.Buffer
+	beforeWrites := b.writes
+	if err := runRemote([]string{"retry", "--dry-run", "--run", success, "original"}, b.env.Config, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range original.Runs {
+		if strings.Contains(out.String(), run.ID) != (run.ID == success) {
+			t.Fatalf("unexpected dry-run selection for %s:\n%s", run.ID, &out)
+		}
+	}
+	for _, value := range []string{"", "  ", success + ",", success + ",missing-run"} {
+		if err := runRemote([]string{"retry", "--run=" + value, "original"}, b.env.Config, &out, &errOut); err == nil {
+			t.Fatalf("accepted invalid run selection %q", value)
+		}
+	}
+	if b.writes != beforeWrites || len(b.submissions) != 0 {
+		t.Fatal("preview or invalid selection wrote objects or submitted a workflow")
+	}
+	if err := runRemote([]string{"retry", "--run", selection, "--include-unfinished", "original"}, b.env.Config, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.submissions) != 1 {
+		t.Fatalf("got %d submissions, want 1", len(b.submissions))
+	}
+	plan := b.plan(t, "retry-1")
+	if plan.TotalRuns != 2 || len(plan.Runs) != 2 || plan.Runs[0].ID != success || plan.Runs[1].ID != failed {
+		t.Fatalf("submitted wrong subset: %v", plan.Runs)
+	}
+}
+
 func TestRetryRejectsChangedSavedPlanAndMissingRelatedWorkflow(t *testing.T) {
 	b, plan := newRetryBackend(t)
 	var out, errOut bytes.Buffer
