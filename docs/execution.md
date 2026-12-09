@@ -98,6 +98,20 @@ reproduction/maps/<sha256>.zip       # 再現用マップ
 
 ワーカー開始後の失敗やタイムアウトでも結果保存を試みます。イメージ取得・準備処理の失敗、Podの強制削除、S3への通信失敗などでは要約やログを保存できない場合があります。この場合はArgoの状態とPodの終了理由を確認してください。
 
+## 実験と保存データを削除する
+
+```sh
+simworkflow experiment list
+simworkflow experiment delete WORKFLOW_NAME
+simworkflow experiment delete --yes WORKFLOW_NAME
+```
+
+最初の `delete` は対象の Workflow と S3 のプレフィックス、オブジェクト件数を表示します。`--yes` を付けると、完了済みの実験1件について、`experiments/<実行ID>/` 以下の結果、ログ、事前計算データ、実行設定を削除します。S3 の削除後に Argo のアーカイブ登録と Workflow を削除します。削除の途中で失敗した場合は、同じ Workflow 名で再実行できます。
+
+登録済みマップ、再現用の共有マップ、コンテナイメージ、ローカルに保存したファイル、S3 の過去バージョンは削除対象外です。再試行が登録されている場合は、子の再試行から順に削除します。実行中の実験は `experiment stop` で停止し、完了状態になってから削除します。
+
+CLI の Argo トークンに `workflows` の `delete` 権限が必要です。以前の Helm チャートや RBAC サンプルを適用している場合は、更新後の権限を反映してください。S3 の資格情報には対象バケットの `s3:ListBucket`、再試行インデックスの `s3:GetObject`、対象オブジェクトの `s3:DeleteObject` が必要です。
+
 ## 完了Podの自動削除
 
 新しく生成するWorkflowは、成功・失敗を問わず、完了して削除待ちになったPodを10分後に削除します。`submit`・`render`・`retry`・`reproduce` で共通です。

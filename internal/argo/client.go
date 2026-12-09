@@ -66,6 +66,15 @@ type Node struct {
 func New(c config.Config) *Client { return &Client{config: c.Argo, http: connections.HTTPClient(c)} }
 
 func (c *Client) call(ctx context.Context, method, suffix string, body any, result any) error {
+	path := "/api/v1/workflows/" + url.PathEscape(c.config.Namespace) + suffix
+	return c.request(ctx, method, path, body, result)
+}
+
+type httpStatusError int
+
+func (e httpStatusError) Error() string { return fmt.Sprintf("Argo HTTP %d", e) }
+
+func (c *Client) request(ctx context.Context, method, path string, body any, result any) error {
 	var data []byte
 	if body != nil {
 		var err error
@@ -74,7 +83,7 @@ func (c *Client) call(ctx context.Context, method, suffix string, body any, resu
 			return err
 		}
 	}
-	u := strings.TrimRight(c.config.Server, "/") + "/api/v1/workflows/" + url.PathEscape(c.config.Namespace) + suffix
+	u := strings.TrimRight(c.config.Server, "/") + path
 	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(data))
 	if err != nil {
 		return errors.New("invalid Argo API request")
@@ -92,7 +101,7 @@ func (c *Client) call(ctx context.Context, method, suffix string, body any, resu
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Argo HTTP %d", resp.StatusCode)
+		return httpStatusError(resp.StatusCode)
 	}
 	if result != nil {
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(result); err != nil {

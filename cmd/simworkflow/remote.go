@@ -40,7 +40,7 @@ func validHelperImage(image string) bool {
 }
 
 func remoteCommand(command string) bool {
-	return command == "render" || command == "submit" || command == "status" || command == "results" || command == "compare" || command == "download" || command == "list" || command == "stop" || command == "export" || command == "reproduce" || command == "retry"
+	return command == "render" || command == "submit" || command == "status" || command == "results" || command == "compare" || command == "download" || command == "list" || command == "stop" || command == "delete" || command == "export" || command == "reproduce" || command == "retry"
 }
 
 func runRemote(args []string, c config.Config, out, errOut io.Writer, loadWatch ...func() (config.Config, error)) error {
@@ -54,6 +54,9 @@ func runRemote(args []string, c config.Config, out, errOut io.Writer, loadWatch 
 	}
 	if command == "retry" {
 		return runRetry(ctx, args[1:], c, out, errOut)
+	}
+	if command == "delete" {
+		return runDelete(ctx, args[1:], c, out, errOut)
 	}
 	if command == "export" || command == "reproduce" {
 		return runReproduction(ctx, args, c, out, errOut)
@@ -411,8 +414,9 @@ func submitPlan(ctx context.Context, c config.Config, plan *experiment.Plan, hel
 		return err
 	}
 	operation.Report(ctx, operation.Event{Stage: "Build workflow definition", Completed: 1, Total: 1})
+	annotations := wf["metadata"].(map[string]any)["annotations"].(map[string]string)
+	annotations["simworkflow.io/result-bucket"] = c.S3.Bucket
 	if meta.Retry != nil {
-		annotations := wf["metadata"].(map[string]any)["annotations"].(map[string]string)
 		annotations["simworkflow.io/retry-root-workflow"] = meta.Retry.RootWorkflow
 		annotations["simworkflow.io/retry-root-prefix"] = meta.Retry.RootPrefix
 		annotations["simworkflow.io/retry-parent-workflow"] = meta.Retry.ParentWorkflow

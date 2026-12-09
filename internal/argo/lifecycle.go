@@ -18,13 +18,14 @@ const managedLabel = "app.kubernetes.io/managed-by"
 const overviewFields = "metadata.name,metadata.namespace,metadata.labels,metadata.creationTimestamp,status.phase,status.startedAt,status.finishedAt,spec.shutdown"
 
 type Overview struct {
-	Name       string     `json:"name"`
-	Namespace  string     `json:"namespace"`
-	Phase      string     `json:"phase"`
-	Shutdown   string     `json:"shutdown,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Name        string     `json:"name"`
+	Namespace   string     `json:"namespace"`
+	Phase       string     `json:"phase"`
+	Shutdown    string     `json:"shutdown,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
+	annotations map[string]string
 }
 
 func (o Overview) Completed() bool {
@@ -33,10 +34,11 @@ func (o Overview) Completed() bool {
 
 type overviewResource struct {
 	Metadata struct {
-		Name      string            `json:"name"`
-		Namespace string            `json:"namespace"`
-		Labels    map[string]string `json:"labels"`
-		CreatedAt time.Time         `json:"creationTimestamp"`
+		Name        string            `json:"name"`
+		Namespace   string            `json:"namespace"`
+		Labels      map[string]string `json:"labels"`
+		Annotations map[string]string `json:"annotations"`
+		CreatedAt   time.Time         `json:"creationTimestamp"`
 	} `json:"metadata"`
 	Status struct {
 		Phase      string     `json:"phase"`
@@ -53,10 +55,14 @@ func (w overviewResource) overview() Overview {
 	if phase == "" {
 		phase = "Pending"
 	}
-	return Overview{Name: w.Metadata.Name, Namespace: w.Metadata.Namespace, Phase: phase, Shutdown: w.Spec.Shutdown, CreatedAt: w.Metadata.CreatedAt, StartedAt: w.Status.StartedAt, FinishedAt: w.Status.FinishedAt}
+	return Overview{Name: w.Metadata.Name, Namespace: w.Metadata.Namespace, Phase: phase, Shutdown: w.Spec.Shutdown, CreatedAt: w.Metadata.CreatedAt, StartedAt: w.Status.StartedAt, FinishedAt: w.Status.FinishedAt, annotations: w.Metadata.Annotations}
 }
 
 func (c *Client) List(ctx context.Context) ([]Overview, error) {
+	return c.list(ctx, false)
+}
+
+func (c *Client) list(ctx context.Context, includeAnnotations bool) ([]Overview, error) {
 	items := make([]Overview, 0)
 	continuation := ""
 	seen := map[string]bool{}
@@ -70,6 +76,9 @@ func (c *Client) List(ctx context.Context) ([]Overview, error) {
 		fields := "metadata.continue"
 		for _, field := range []string{"metadata.name", "metadata.namespace", "metadata.labels", "metadata.creationTimestamp", "status.phase", "status.startedAt", "status.finishedAt", "spec.shutdown"} {
 			fields += ",items." + field
+		}
+		if includeAnnotations {
+			fields += ",items.metadata.annotations"
 		}
 		query := url.Values{"listOptions.labelSelector": {managedLabel + "=simworkflow"}, "listOptions.limit": {"100"}, "fields": {fields}}
 		if continuation != "" {
