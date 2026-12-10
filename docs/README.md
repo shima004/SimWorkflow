@@ -11,7 +11,7 @@ SimWorkflowは、RoboCup Rescue Simulationの比較実験をYAMLで定義し、A
 3. [認証情報の管理](credentials.md)：OSの資格情報ストアへ認証情報を登録する。
 4. [最初の実験](quickstart.md)：1構成・1マップ・1シードで実行し、結果を取得する。
 
-実験にはKubernetes・Argo Workflows、S3互換サービス、コンテナイメージを取得できるレジストリが必要です。実行環境から用意する場合は、管理者向けの [実行環境の準備](distribution.md) を参照してください。CLIの起動にはGoやDockerは不要です。エージェントイメージを作る場合はDockerを使います。
+実験にはKubernetes・Argo Workflows、S3互換サービス、コンテナイメージを取得できるレジストリが必要です。クラスタから用意する場合は [K3s クラスタの導入](k3s-cluster.md) へ、既存クラスタに実行基盤を用意する場合は [実行環境の準備](distribution.md) へ進んでください。CLIの起動にはGoやDockerは不要です。エージェントイメージを作る場合はDockerを使います。
 
 ## 目的から探す
 
