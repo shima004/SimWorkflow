@@ -33,6 +33,19 @@ simworkflow experiment export --include-logs --output experiment-with-logs.zip W
 
 CLIの接続設定・認証情報、署名付きURLを含むワーカー設定、元のWorkflowは保存しません。イメージの内容と、選択したログ・結果はそのまま保存します。
 
+## 再実行する試行を確認する
+
+```sh
+simworkflow experiment reproduce --bundle experiment.zip --dry-run
+simworkflow experiment reproduce --bundle experiment.zip --dry-run --format=json
+```
+
+`--dry-run` はZIPをローカルで検証し、保存済みの実行計画を表示します。既定の表形式では試行数、並列数、マップ、シード、モジュールを確認できます。CPU・メモリ要求は、シミュレーターと各エージェント定義の役割別にまとめて表示します。イメージ参照も含めて計画全体を見るには `--format=json` を指定します。
+
+表には各エージェントの段階別 Pod 1 個の最低要求と、任意の試行の Pod 1 個を収容できるノードに必要な Allocatable を表示します。サーバー、役割別エージェント、コレクターの要求を合算し、CPU・メモリごとに通常の init コンテナの要求と比較して大きい方を用います。Argo や admission による追加分、現在の空き容量、同時実行する複数 Pod の合計は含みません。
+
+接続設定や `--name` は不要です。レジストリやS3への登録とArgoへの送信は行いません。表示される実験名やrun IDは、ZIPに記録された値です。
+
 ## 別環境で再実行する
 
 復元先にも、Argo・S3・レジストリ・実行用ServiceAccountが必要です。[実行環境の準備](distribution.md) を済ませ、復元先の接続先と認証情報を [接続設定](configuration.md) に設定します。クラスタから復元先レジストリのイメージを取得できるようにしてください。

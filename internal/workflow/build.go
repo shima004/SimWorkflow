@@ -142,7 +142,7 @@ func Build(plan *experiment.Plan, configs []RunConfig, options Options) (map[str
 			}
 			template := map[string]any{
 				"name": run.ID + "-" + c.Stage, "activeDeadlineSeconds": c.TimeoutSeconds + 180,
-				"initContainers": []any{map[string]any{"name": "prepare-experiment", "image": options.HelperImage, "command": []string{"/usr/local/bin/simworkflow", "worker", "prepare"}, "env": envs, "volumeMounts": mounts, "resources": resource(experiment.Resources{CPU: "0.1", Memory: "256Mi"})}},
+				"initContainers": []any{map[string]any{"name": "prepare-experiment", "image": options.HelperImage, "command": []string{"/usr/local/bin/simworkflow", "worker", "prepare"}, "env": envs, "volumeMounts": mounts, "resources": resource(prepareExperimentResources)}},
 				"containerSet":   map[string]any{"volumeMounts": mounts, "containers": containers},
 			}
 			// Retry simulation once without recomputing or modifying its input data.

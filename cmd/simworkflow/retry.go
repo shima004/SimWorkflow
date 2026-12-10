@@ -239,7 +239,7 @@ func runRetry(ctx context.Context, args []string, c config.Config, out, errOut i
 		return err
 	}
 	if *dryRun {
-		if err := printPlan(out, plan); err != nil {
+		if err := printPlan(out, plan, false); err != nil {
 			return err
 		}
 		_, err := fmt.Fprintln(out, "\nNo workflows submitted.")
