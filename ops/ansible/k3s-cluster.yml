@@ -1,6 +1,6 @@
 ---
 - name: Validate the single-server K3s inventory
-  hosts: k3s_nodes
+  hosts: k3s_nodes:k3s_server:k3s_agents
   gather_facts: false
   any_errors_fatal: true
 
@@ -10,9 +10,14 @@
         that:
           - groups.get('k3s_server', []) | length == 1
           - groups['k3s_server'] | intersect(groups.get('k3s_agents', [])) | length == 0
-          - groups['k3s_nodes'] | difference(groups['k3s_server'] + groups.get('k3s_agents', [])) | length == 0
-          - (groups['k3s_server'] + groups.get('k3s_agents', [])) | difference(groups['k3s_nodes']) | length == 0
+          - (groups.get('k3s_nodes', []) | sort) == ((groups['k3s_server'] + groups.get('k3s_agents', [])) | sort)
         fail_msg: Define one k3s_server, optional k3s_agents, and both as children of k3s_nodes.
+      run_once: true
+
+    - name: Require the server in the selected hosts
+      ansible.builtin.assert:
+        that: groups['k3s_server'][0] in ansible_play_hosts_all
+        fail_msg: Include the K3s server when limiting the playbook to selected hosts.
       run_once: true
 
 - name: Install and start the K3s server
@@ -37,7 +42,7 @@
         - name: Download the K3s installer
           ansible.builtin.get_url:
             url: https://get.k3s.io
-            dest: /var/tmp/simworkflow-k3s-install.sh
+            dest: /run/simworkflow-k3s-install.sh
             owner: root
             group: root
             mode: '0700'
@@ -47,7 +52,7 @@
           ansible.builtin.command:
             argv:
               - /bin/sh
-              - /var/tmp/simworkflow-k3s-install.sh
+              - /run/simworkflow-k3s-install.sh
               - server
               - --tls-san
               - "{{ api_host }}"
@@ -126,14 +131,14 @@
             - name: Download the K3s installer
               ansible.builtin.get_url:
                 url: https://get.k3s.io
-                dest: /var/tmp/simworkflow-k3s-install.sh
+                dest: /run/simworkflow-k3s-install.sh
                 owner: root
                 group: root
                 mode: '0700'
 
             - name: Install K3s in agent mode
               ansible.builtin.command:
-                argv: [/bin/sh, /var/tmp/simworkflow-k3s-install.sh, agent]
+                argv: [/bin/sh, /run/simworkflow-k3s-install.sh, agent]
                 creates: /etc/systemd/system/k3s-agent.service
               environment:
                 INSTALL_K3S_VERSION: "{{ hostvars[server_host].k3s_server_version.stdout_lines[0].split()[2] }}"

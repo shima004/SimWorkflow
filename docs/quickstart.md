@@ -14,7 +14,7 @@ simworkflow config check --connect
 
 3サービスの確認がすべて成功することを確認します。この確認は読み取りアクセスの検査です。実験の送信・結果の書き込み・実行ノードからのイメージ取得までを保証するものではありません。
 
-Argo Workflows、結果保存用のS3バケット、エージェントイメージ、実行Pod用のServiceAccountが必要です。実行用ServiceAccountの既定名は `simworkflow` です。管理者から別の名前を指定された場合は、送信時に `--service-account NAME` を付けてください。まだ用意していない場合は [実行環境の準備](distribution.md) を参照してください。SimScopeはこの手順には不要です。
+Argo Workflows、結果保存用のS3バケット、エージェントイメージ、実行Pod用のServiceAccountが必要です。実行用ServiceAccountの既定名は `simworkflow` です。管理者から別の名前を指定された場合は、送信時に `--service-account NAME` を付けてください。クラスタから用意する場合は [K3s クラスタの導入](k3s-cluster.md)、既存クラスタを使う場合は [実行環境の準備](distribution.md) を参照してください。SimScopeはこの手順には不要です。
 
 ## 2. マップを登録する
 
