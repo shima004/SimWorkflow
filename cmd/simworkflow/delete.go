@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"simworkflow/internal/argo"
@@ -27,48 +28,85 @@ func runDelete(ctx context.Context, args []string, c config.Config, out, errOut 
 	if flags.NArg() != 1 {
 		return errors.New("specify exactly one workflow: experiment delete [--yes] WORKFLOW_NAME")
 	}
-	client, store := argo.New(c), storage.New(c)
-	target, err := client.GetDeletionTarget(ctx, flags.Arg(0))
+	plan, err := prepareDeletion(ctx, c, flags.Arg(0))
 	if err != nil {
 		return err
 	}
-	id := target.Annotations["simworkflow.io/execution-id"]
-	prefix := target.Annotations["simworkflow.io/result-prefix"]
-	if !artifacts.ValidPrefix(prefix) || prefix != "experiments/"+id {
-		return errors.New("workflow has no matching SimWorkflow execution ID and S3 result prefix")
-	}
-	if bucket := target.Annotations["simworkflow.io/result-bucket"]; bucket != "" && bucket != c.S3.Bucket {
-		return errors.New("configured S3 bucket does not match the workflow result bucket")
-	}
-	if err := client.CheckDeletionReferences(ctx, target); err != nil {
+	if err := plan.preview(out); err != nil {
 		return err
-	}
-	indexKey, err := retryIndexForDeletion(ctx, store, target, prefix)
-	if err != nil {
-		return err
-	}
-	keys, err := store.ListKeys(ctx, prefix+"/", "")
-	if err != nil {
-		return fmt.Errorf("list experiment data: %w", err)
-	}
-	for _, key := range keys {
-		if !strings.HasPrefix(key, prefix+"/") {
-			return errors.New("S3 returned an object outside the experiment prefix")
-		}
-	}
-	if _, err := fmt.Fprintf(out, "Workflow: %s/%s\nS3 data: s3://%s/%s/ (%d objects)\n",
-		c.Argo.Namespace, target.Name, c.S3.Bucket, prefix, len(keys)); err != nil {
-		return err
-	}
-	if indexKey != "" {
-		if _, err := fmt.Fprintf(out, "S3 retry index: s3://%s/%s\n", c.S3.Bucket, indexKey); err != nil {
-			return err
-		}
 	}
 	if !*yes {
 		_, err := fmt.Fprintln(out, "Preview only. Add --yes before the workflow name to delete.")
 		return err
 	}
+	if err := plan.execute(ctx, c); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, "Deleted experiment and its S3 data.")
+	return err
+}
+
+type deletionPlan struct {
+	target                              argo.DeletionTarget
+	namespace, bucket, prefix, indexKey string
+	keys                                []string
+}
+
+func prepareDeletion(ctx context.Context, c config.Config, name string) (deletionPlan, error) {
+	client, store := argo.New(c), storage.New(c)
+	target, err := client.GetDeletionTarget(ctx, name)
+	if err != nil {
+		return deletionPlan{}, err
+	}
+	id := target.Annotations["simworkflow.io/execution-id"]
+	prefix := target.Annotations["simworkflow.io/result-prefix"]
+	if !artifacts.ValidPrefix(prefix) || prefix != "experiments/"+id {
+		return deletionPlan{}, errors.New("workflow has no matching SimWorkflow execution ID and S3 result prefix")
+	}
+	if bucket := target.Annotations["simworkflow.io/result-bucket"]; bucket != "" && bucket != c.S3.Bucket {
+		return deletionPlan{}, errors.New("configured S3 bucket does not match the workflow result bucket")
+	}
+	if err := client.CheckDeletionReferences(ctx, target); err != nil {
+		return deletionPlan{}, err
+	}
+	indexKey, err := retryIndexForDeletion(ctx, store, target, prefix)
+	if err != nil {
+		return deletionPlan{}, err
+	}
+	keys, err := store.ListKeys(ctx, prefix+"/", "")
+	if err != nil {
+		return deletionPlan{}, fmt.Errorf("list experiment data: %w", err)
+	}
+	for _, key := range keys {
+		if !strings.HasPrefix(key, prefix+"/") {
+			return deletionPlan{}, errors.New("S3 returned an object outside the experiment prefix")
+		}
+	}
+	slices.Sort(keys)
+	return deletionPlan{target: target, namespace: c.Argo.Namespace, bucket: c.S3.Bucket, prefix: prefix, indexKey: indexKey, keys: keys}, nil
+}
+
+func (p deletionPlan) preview(out io.Writer) error {
+	if _, err := fmt.Fprintf(out, "Workflow: %s/%s\nS3 data: s3://%s/%s/ (%d objects)\n",
+		p.namespace, p.target.Name, p.bucket, p.prefix, len(p.keys)); err != nil {
+		return err
+	}
+	if p.indexKey != "" {
+		if _, err := fmt.Fprintf(out, "S3 retry index: s3://%s/%s\n", p.bucket, p.indexKey); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p deletionPlan) sameTargets(current deletionPlan) bool {
+	return p.target.UID == current.target.UID && p.target.Revision == current.target.Revision &&
+		p.prefix == current.prefix && p.indexKey == current.indexKey && slices.Equal(p.keys, current.keys)
+}
+
+func (p deletionPlan) execute(ctx context.Context, c config.Config) error {
+	client, store := argo.New(c), storage.New(c)
+	target := p.target
 	current, err := client.GetDeletionTarget(ctx, target.Name)
 	if err != nil {
 		return err
@@ -78,8 +116,9 @@ func runDelete(ctx context.Context, args []string, c config.Config, out, errOut 
 	}
 	// Keep the live Workflow until cleanup succeeds so a partial failure can
 	// be retried by name.
-	if indexKey != "" {
-		keys = append(keys, indexKey)
+	keys := p.keys
+	if p.indexKey != "" {
+		keys = append(slices.Clone(keys), p.indexKey)
 	}
 	if err := store.DeleteKeys(ctx, keys); err != nil {
 		return fmt.Errorf("delete experiment data (some objects may already be removed; rerun to finish): %w", err)
@@ -90,8 +129,7 @@ func runDelete(ctx context.Context, args []string, c config.Config, out, errOut 
 	if err := client.Delete(ctx, target); err != nil {
 		return fmt.Errorf("S3 data deleted; could not delete the Argo workflow: %w", err)
 	}
-	_, err = fmt.Fprintln(out, "Deleted experiment and its S3 data.")
-	return err
+	return nil
 }
 
 // Removing a parent breaks retry lineage. Remove leaf retries first and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/paginator"
@@ -20,6 +21,8 @@ type experimentListModel struct {
 	selected      int
 	openName      string
 	notice        string
+	prepareAction prepareExperimentAction
+	action        *experimentAction
 }
 
 func newExperimentListModel(items []argo.Overview) experimentListModel {
@@ -28,8 +31,9 @@ func newExperimentListModel(items []argo.Overview) experimentListModel {
 	return m
 }
 
-func browseExperiments(ctx context.Context, items []argo.Overview, in io.Reader, out io.Writer, openWatch func(string) error) error {
+func browseExperiments(ctx context.Context, items []argo.Overview, in io.Reader, out io.Writer, openWatch func(string) error, prepare prepareExperimentAction) error {
 	m := newExperimentListModel(items)
+	m.prepareAction = prepare
 	for {
 		final, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(in), tea.WithOutput(out), tea.WithAltScreen()).Run()
 		if err != nil {
@@ -58,7 +62,7 @@ func (m *experimentListModel) resize(width, height int) {
 	m.width, m.height = max(1, width), max(1, height)
 	// Reserve one line each for the title, column headings and page controls.
 	m.pager.PerPage = max(1, m.height-3)
-	m.pager.SetTotalPages(len(m.items))
+	m.pager.SetTotalPages(max(1, len(m.items)))
 	m.moveSelection(0)
 }
 
@@ -81,7 +85,40 @@ func (m experimentListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resize(msg.Width, msg.Height)
+		if m.action != nil {
+			m.action.offset = min(m.action.offset, m.actionMaxOffset())
+		}
+	case experimentActionPrepared:
+		if m.action != msg.action || m.action.stage != actionLoading {
+			break
+		}
+		a := m.action
+		switch {
+		case msg.err != nil:
+			a.stage, a.details = actionResult, "Failed: "+msg.err.Error()
+		case len(msg.plan.runs) > 0:
+			a.stage, a.plan, a.checked = actionSelectRuns, msg.plan, make(map[int]bool)
+		default:
+			a.stage, a.plan, a.details = actionConfirm, msg.plan, msg.plan.details
+		}
+	case experimentActionFinished:
+		if m.action != msg.action || m.action.stage != actionRunning {
+			break
+		}
+		a := m.action
+		a.stage = actionResult
+		a.details = "Completed.\n" + strings.TrimSpace(msg.output)
+		if msg.err != nil {
+			a.details = "Failed: " + msg.err.Error() + "\n" + strings.TrimSpace(msg.output)
+		} else if a.operation == "Delete" {
+			m.items = slices.Delete(slices.Clone(m.items), m.selected, m.selected+1)
+			m.resize(m.width, m.height)
+		}
 	case tea.KeyMsg:
+		if m.action != nil {
+			cmd := m.actionKey(msg.String())
+			return m, cmd
+		}
 		switch msg.String() {
 		case "q", "esc", "ctrl+c":
 			return m, tea.Quit
@@ -97,6 +134,15 @@ func (m experimentListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.page(-1)
 		case "right", "l", "pgdown", " ":
 			m.page(1)
+		case "d":
+			cmd := m.beginAction("Delete")
+			return m, cmd
+		case "r":
+			cmd := m.beginAction("Retry")
+			return m, cmd
+		case "w":
+			cmd := m.beginAction("Download")
+			return m, cmd
 		case "enter":
 			if len(m.items) > 0 {
 				m.openName = m.items[m.selected].Name
@@ -108,8 +154,11 @@ func (m experimentListModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m experimentListModel) View() string {
+	if m.action != nil {
+		return m.actionView()
+	}
 	start, end := m.pager.GetSliceBounds(len(m.items))
-	footer := fmt.Sprintf("Page %s | %d-%d/%d | ↑↓ select  Enter status  ←→ page  q quit", m.pager.View(), min(start+1, len(m.items)), end, len(m.items))
+	footer := fmt.Sprintf("Page %s | %d-%d/%d | ↑↓ pick ←→ page ↵ status d delete r retry w download q quit", m.pager.View(), min(start+1, len(m.items)), end, len(m.items))
 	if m.height < 4 {
 		return ansi.Truncate(footer, m.width, "…")
 	}
