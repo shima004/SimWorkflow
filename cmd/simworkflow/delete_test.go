@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"simworkflow/internal/config"
 )
 
 func TestExperimentDelete(t *testing.T) {
@@ -19,17 +22,22 @@ func TestExperimentDelete(t *testing.T) {
 	for _, tc := range []struct {
 		name, phase, wantError     string
 		confirm, s3Failure, shared bool
+		tui, changed               bool
 		wantWrites                 []string
 	}{
 		{name: "preview", phase: "Succeeded"},
 		{name: "confirm", phase: "Succeeded", confirm: true, wantWrites: []string{"s3", "archive", "workflow"}},
 		{name: "partial S3 failure", phase: "Succeeded", confirm: true, s3Failure: true, wantError: "rerun to finish", wantWrites: []string{"s3"}},
+		{name: "TUI confirm", phase: "Succeeded", tui: true, confirm: true, wantWrites: []string{"s3", "archive", "workflow"}},
+		{name: "TUI cancel", phase: "Succeeded", tui: true},
+		{name: "TUI targets changed", phase: "Succeeded", tui: true, confirm: true, changed: true, wantError: "deletion targets changed"},
 		{name: "running", phase: "Running", confirm: true, wantError: "only completed"},
 		{name: "shared prefix", phase: "Succeeded", confirm: true, shared: true, wantError: "same S3 result prefix"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
 			var writes []string
+			var dataLists int
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -52,6 +60,11 @@ func TestExperimentDelete(t *testing.T) {
 					case prefix + "retries/":
 						fmt.Fprint(w, "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
 					case prefix:
+						dataLists++
+						if tc.changed && dataLists > 1 {
+							fmt.Fprint(w, "<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")
+							return
+						}
 						fmt.Fprintf(w, "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>%splan.json</Key></Contents></ListBucketResult>", prefix)
 					default:
 						t.Errorf("unexpected S3 prefix: %s", r.URL)
@@ -92,7 +105,39 @@ func TestExperimentDelete(t *testing.T) {
 				args = append(args, "--yes")
 			}
 			var out, errOut bytes.Buffer
-			err := run(append(args, "test-workflow"), func(k string) (string, bool) { v, ok := settings[k]; return v, ok }, &out, &errOut)
+			lookup := func(k string) (string, bool) { v, ok := settings[k]; return v, ok }
+			var err error
+			if tc.tui {
+				load := func() (config.Config, error) {
+					c, err := config.LoadArgo(lookup)
+					if err != nil {
+						return c, err
+					}
+					s3, err := config.LoadS3(lookup)
+					c.S3 = s3.S3
+					return c, err
+				}
+				plan, prepareErr := experimentActions(context.Background(), load, load)("Delete", "test-workflow")
+				if prepareErr != nil {
+					t.Fatal(prepareErr)
+				}
+				for _, want := range []string{"default/test-workflow", "archive entry", "s3://results/" + prefix + " (1 objects)"} {
+					if !strings.Contains(plan.details, want) {
+						t.Fatal(plan.details)
+					}
+				}
+				mu.Lock()
+				before := len(writes)
+				mu.Unlock()
+				if before != 0 {
+					t.Fatal("TUI preview performed writes")
+				}
+				if tc.confirm {
+					err = plan.execute(nil, &out)
+				}
+			} else {
+				err = run(append(args, "test-workflow"), lookup, &out, &errOut)
+			}
 			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
 				t.Fatalf("unexpected result: %v (%s)", err, errOut.String())
 			}
