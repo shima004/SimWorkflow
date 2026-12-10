@@ -59,7 +59,11 @@ func runExperiment(args []string, out, errOut io.Writer) error {
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(plan)
 	}
-	return printPlan(out, plan)
+	if err := printPlan(out, plan); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, "\nNo network requests made. No workflows submitted.")
+	return err
 }
 
 func printPlan(out io.Writer, plan *experiment.Plan) error {
@@ -96,7 +100,6 @@ func printPlan(out io.Writer, plan *experiment.Plan) error {
 	if plan.UnresolvedMaps {
 		fmt.Fprintln(w, "\nRegistered map versions are unresolved; run IDs are provisional until render or submit.")
 	}
-	fmt.Fprintln(w, "\nNo network requests made. No workflows submitted.")
 	return w.Flush()
 }
 

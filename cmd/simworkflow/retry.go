@@ -160,7 +160,8 @@ func runRetry(ctx context.Context, args []string, c config.Config, out, errOut i
 	flags := flag.NewFlagSet("experiment retry", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	dryRun := flags.Bool("dry-run", false, "show selected runs without writing or submitting")
-	unfinished := flags.Bool("include-unfinished", false, "also retry runs that did not complete, including skipped runs")
+	unfinished := flags.Bool("include-unfinished", false, "also retry unfinished and skipped runs when --run is omitted")
+	runs := flags.String("run", "", "comma-separated run IDs to retry regardless of outcome")
 	parallel := flags.Int("max-parallel-runs", 0, "override parallel runs (default: original value)")
 	timeout := flags.String("timeout", "", "override timeout per run (default: original value)")
 	account := flags.String("service-account", "", "override executor ServiceAccount (default: original value)")
@@ -177,13 +178,21 @@ func runRetry(ctx context.Context, args []string, c config.Config, out, errOut i
 		return errors.New("max-parallel-runs must be positive")
 	}
 	var explicitParallel bool
+	var explicitRuns bool
 	flags.Visit(func(f *flag.Flag) {
-		if f.Name == "max-parallel-runs" {
+		switch f.Name {
+		case "max-parallel-runs":
 			explicitParallel = true
+		case "run":
+			explicitRuns = true
 		}
 	})
 	if explicitParallel && *parallel == 0 {
 		return errors.New("max-parallel-runs must be positive")
+	}
+	ids := csvOptions(*runs)
+	if explicitRuns && (len(ids) == 0 || slices.Contains(ids, "")) {
+		return errors.New("--run requires a non-empty run ID in each comma-separated field")
 	}
 	source, err := loadSavedExecution(ctx, c, flags.Arg(0))
 	if err != nil {
@@ -193,10 +202,26 @@ func runRetry(ctx context.Context, args []string, c config.Config, out, errOut i
 		return errors.New("only completed workflows can be retried; wait for completion or stop the workflow first")
 	}
 	var selected []experiment.Run
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
 	for _, run := range source.plan.Runs {
+		if explicitRuns {
+			if wanted[run.ID] {
+				selected = append(selected, run)
+				delete(wanted, run.ID)
+			}
+			continue
+		}
 		phase := executionRunPhase(source, run.ID)
 		if phase == "Failed" || phase == "Error" || (*unfinished && phase != "Succeeded") {
 			selected = append(selected, run)
+		}
+	}
+	for _, id := range ids {
+		if wanted[id] {
+			return fmt.Errorf("unknown run ID %q", id)
 		}
 	}
 	if len(selected) == 0 {
@@ -214,7 +239,11 @@ func runRetry(ctx context.Context, args []string, c config.Config, out, errOut i
 		return err
 	}
 	if *dryRun {
-		return printPlan(out, plan)
+		if err := printPlan(out, plan); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(out, "\nNo workflows submitted.")
+		return err
 	}
 	meta := source.meta
 	if meta.Schema != reproduction.Schema || meta.PlanSHA256 == "" || !reproduction.Pinned(meta.HelperImage) {
