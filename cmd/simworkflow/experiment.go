@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 
 	"simworkflow/internal/experiment"
+	"simworkflow/internal/workflow"
 )
 
 func runExperiment(args []string, out, errOut io.Writer) error {
@@ -59,14 +60,14 @@ func runExperiment(args []string, out, errOut io.Writer) error {
 		encoder.SetIndent("", "  ")
 		return encoder.Encode(plan)
 	}
-	if err := printPlan(out, plan); err != nil {
+	if err := printPlan(out, plan, false); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(out, "\nNo network requests made. No workflows submitted.")
 	return err
 }
 
-func printPlan(out io.Writer, plan *experiment.Plan) error {
+func printPlan(out io.Writer, plan *experiment.Plan, summarizeResources bool) error {
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(w, "Experiment:\t%s\nTotal runs:\t%d\nMax parallel runs:\t%d\nTimeout per run:\t%s\n", plan.Experiment.Name, plan.TotalRuns, plan.MaxParallelRuns, plan.Timeout)
 	if plan.SkipPrecompute() {
@@ -76,18 +77,33 @@ func printPlan(out io.Writer, plan *experiment.Plan) error {
 	for _, agent := range plan.Agents {
 		fmt.Fprintf(w, "%s\t%d\t%d\n", agent.Name, agent.Configurations, agent.Runs)
 	}
-	fmt.Fprintln(w, "\nRUN\tAGENT\tMAP\tSEED\tSIMULATOR CPU / MEMORY\tDEFAULT PER-ROLE CPU / MEMORY")
+	showResources := true
+	if summarizeResources {
+		requests, err := printPodRequirements(w, plan)
+		if err != nil {
+			return err
+		}
+		showResources = !printAgentResourceSummary(w, plan.Runs, requests)
+	}
+	fmt.Fprint(w, "\nRUN\tAGENT\tMAP\tSEED")
+	if showResources {
+		fmt.Fprint(w, "\tSIMULATOR CPU / MEMORY\tDEFAULT PER-ROLE CPU / MEMORY")
+	}
+	fmt.Fprintln(w)
 	for _, run := range plan.Runs {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s / %s\t%s / %s\n", run.ID, run.Configuration.Agent, run.Map.DisplayName(), run.Seed, run.Simulator.Resources.CPU, run.Simulator.Resources.Memory, run.Configuration.Resources.CPU, run.Configuration.Resources.Memory)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%d", run.ID, run.Configuration.Agent, run.Map.DisplayName(), run.Seed)
+		if showResources {
+			fmt.Fprintf(w, "\t%s / %s\t%s / %s", run.Simulator.Resources.CPU, run.Simulator.Resources.Memory, run.Configuration.Resources.CPU, run.Configuration.Resources.Memory)
+		}
+		fmt.Fprintln(w)
 		if run.Map.Version != "" {
 			fmt.Fprintf(w, "  map: %s@%s (resolved during render/submit)\n", run.Map.RegistryName(), run.Map.Version)
 		}
 		if p := run.Simulator.Parameters; p != nil && p.Timesteps != nil {
 			fmt.Fprintf(w, "  timesteps: %d\n", *p.Timesteps)
 		}
-		for _, role := range experiment.Roles() {
-			resources := run.Configuration.ResourcesForRole(role)
-			fmt.Fprintf(w, "  %s (+ centre): %s CPU / %s\n", role, resources.CPU, resources.Memory)
+		if showResources {
+			printRoleResources(w, "  ", run.Configuration)
 		}
 		keys := sortedModuleKeys(run.Configuration.Modules)
 		for _, group := range sortedModuleKeys(run.Configuration.Groups) {
@@ -101,6 +117,69 @@ func printPlan(out io.Writer, plan *experiment.Plan) error {
 		fmt.Fprintln(w, "\nRegistered map versions are unresolved; run IDs are provisional until render or submit.")
 	}
 	return w.Flush()
+}
+
+func printPodRequirements(w io.Writer, plan *experiment.Plan) (map[string]*workflow.PodRequests, error) {
+	collector := experiment.EffectiveCollectorResources(plan.CollectorResources)
+	byAgent := make(map[string]*workflow.PodRequests)
+	var required workflow.PodRequests
+	for _, run := range plan.Runs {
+		requests, err := workflow.KnownPodRequests(run, collector)
+		if err != nil {
+			return nil, fmt.Errorf("run %s resources: %w", run.ID, err)
+		}
+		required.Include(requests)
+		agent := run.Configuration.Agent
+		if byAgent[agent] == nil {
+			byAgent[agent] = new(workflow.PodRequests)
+		}
+		byAgent[agent].Include(requests)
+	}
+	fmt.Fprintf(w, "\nMinimum node allocatable to fit any one run Pod (CPU / memory): %s\n", required)
+	return byAgent, nil
+}
+
+func printAgentResourceSummary(w io.Writer, runs []experiment.Run, requests map[string]*workflow.PodRequests) bool {
+	if len(runs) == 0 {
+		return false
+	}
+	simulator := runs[0].Simulator.Resources
+	roles := experiment.Roles()
+	byAgent := make(map[string]experiment.Configuration)
+	var agents []string
+	for _, run := range runs {
+		if run.Simulator.Resources != simulator {
+			return false
+		}
+		config := run.Configuration
+		first, exists := byAgent[config.Agent]
+		if !exists {
+			agents = append(agents, config.Agent)
+			byAgent[config.Agent] = config
+			continue
+		}
+		for _, role := range roles {
+			if config.ResourcesForRole(role) != first.ResourcesForRole(role) {
+				return false
+			}
+		}
+	}
+
+	fmt.Fprintln(w, "\nResources (CPU / memory):")
+	fmt.Fprintf(w, "  Simulator: %s / %s\n", simulator.CPU, simulator.Memory)
+	for _, agent := range agents {
+		fmt.Fprintf(w, "  Agent %s:\n", agent)
+		printRoleResources(w, "    ", byAgent[agent])
+		fmt.Fprintf(w, "    Per-stage Pod minimum: %s\n", requests[agent])
+	}
+	return true
+}
+
+func printRoleResources(w io.Writer, indent string, configuration experiment.Configuration) {
+	for _, role := range experiment.Roles() {
+		resources := configuration.ResourcesForRole(role)
+		fmt.Fprintf(w, "%s%s (+ centre): %s CPU / %s\n", indent, role, resources.CPU, resources.Memory)
+	}
 }
 
 func sortedModuleKeys(modules map[string]string) []string {

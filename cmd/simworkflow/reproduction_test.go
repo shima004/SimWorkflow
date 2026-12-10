@@ -193,6 +193,60 @@ func testReproductionRoundTrip(t *testing.T, skipPrecompute bool) {
 			t.Fatal("exported YAML lost DevelopData values")
 		}
 	}
+	// A preview works even with an explicitly unusable connection config.
+	var previewOutput bytes.Buffer
+	args := []string{"--config", filepath.Join(t.TempDir(), "missing.yaml"),
+		"experiment", "reproduce", "--bundle", bundle, "--dry-run"}
+	if err := run(args, os.LookupEnv, &previewOutput, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(previewOutput.String(), original.Runs[0].ID) {
+		t.Fatalf("preview omitted saved run: %s", previewOutput.String())
+	}
+	if strings.Count(previewOutput.String(), "Resources (CPU / memory)") != 1 ||
+		strings.Contains(previewOutput.String(), "SIMULATOR CPU / MEMORY") ||
+		strings.Count(previewOutput.String(), "fireBrigade (+ centre)") != 1 ||
+		!strings.Contains(previewOutput.String(), "fit any one run Pod (CPU / memory): 3500m / 2816Mi") ||
+		!strings.Contains(previewOutput.String(), "Per-stage Pod minimum: 3500m / 2816Mi") {
+		t.Fatalf("preview did not summarize shared resources: %s", previewOutput.String())
+	}
+	previewOutput.Reset()
+	if err := run(append(args, "--format=json"), os.LookupEnv, &previewOutput, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	var saved experiment.Plan
+	if err := json.Unmarshal(previewOutput.Bytes(), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.TotalRuns != original.TotalRuns || saved.SkipPrecompute() != skipPrecompute ||
+		len(saved.Runs) != len(original.Runs) || saved.Runs[0].ID != original.Runs[0].ID ||
+		saved.Runs[0].Simulator.Resources != original.Runs[0].Simulator.Resources {
+		t.Fatal("preview did not match the saved execution plan")
+	}
+	saved.Runs[1].Configuration.Agent = "higher-resources"
+	saved.Runs[1].Configuration.ResourcesByRole = map[string]experiment.Resources{
+		"fireBrigade": {CPU: "2", Memory: "4Gi"},
+	}
+	previewOutput.Reset()
+	if err := printPlan(&previewOutput, &saved, true); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(previewOutput.String(), "SIMULATOR CPU / MEMORY") ||
+		strings.Count(previewOutput.String(), "fireBrigade (+ centre)") != 2 ||
+		!strings.Contains(previewOutput.String(), "Agent higher-resources:\n    fireBrigade (+ centre): 2 CPU / 4Gi") ||
+		!strings.Contains(previewOutput.String(), "fit any one run Pod (CPU / memory): 5000m / 6400Mi") ||
+		!strings.Contains(previewOutput.String(), "Per-stage Pod minimum: 5000m / 6400Mi") {
+		t.Fatalf("preview did not group differing resources by agent: %s", previewOutput.String())
+	}
+	saved.Runs[1].Configuration.Agent = saved.Runs[0].Configuration.Agent
+	previewOutput.Reset()
+	if err := printPlan(&previewOutput, &saved, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(previewOutput.String(), "SIMULATOR CPU / MEMORY") ||
+		!strings.Contains(previewOutput.String(), "fireBrigade (+ centre): 2 CPU / 4Gi") {
+		t.Fatalf("preview omitted run-specific resources: %s", previewOutput.String())
+	}
 	// Reproduction has no dependency on any original service.
 	source.Registry.Close()
 	source.S3.Close()

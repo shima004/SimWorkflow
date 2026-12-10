@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,7 +16,7 @@ import (
 	"simworkflow/internal/storage"
 )
 
-func runReproduction(ctx context.Context, args []string, c config.Config, out, errOut io.Writer) error {
+func runReproduction(ctx context.Context, args []string, loadConfig func() (config.Config, error), out, errOut io.Writer) error {
 	if args[0] == "export" {
 		flags := flag.NewFlagSet("experiment export", flag.ContinueOnError)
 		flags.SetOutput(errOut)
@@ -29,6 +30,10 @@ func runReproduction(ctx context.Context, args []string, c config.Config, out, e
 		}
 		if flags.NArg() != 1 {
 			return errors.New("specify one workflow name after export options")
+		}
+		c, err := loadConfig()
+		if err != nil {
+			return err
 		}
 		snapshot, err := argo.New(c).Get(ctx, flags.Arg(0))
 		if err != nil {
@@ -91,23 +96,50 @@ func runReproduction(ctx context.Context, args []string, c config.Config, out, e
 	flags := flag.NewFlagSet("experiment reproduce", flag.ContinueOnError)
 	flags.SetOutput(errOut)
 	bundle := flags.String("bundle", "", "reproduction ZIP (required)")
-	name := flags.String("name", "", "new experiment name (required)")
+	name := flags.String("name", "", "new experiment name (required for submission)")
 	account := flags.String("service-account", "simworkflow", "workflow executor ServiceAccount")
 	repository := flags.String("image-repository", "simworkflow/reproduced", "repository path under REGISTRY_URL for imported images")
+	dryRun := flags.Bool("dry-run", false, "show the saved execution plan without uploading or submitting")
+	format := flags.String("format", "text", "dry-run output format: text or json")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
 		}
 		return err
 	}
-	if flags.NArg() != 0 || *bundle == "" || *name == "" {
-		return errors.New("specify --bundle ZIP and --name NAME")
+	if flags.NArg() != 0 || *bundle == "" {
+		return errors.New("specify --bundle ZIP")
+	}
+	if !*dryRun && *name == "" {
+		return errors.New("specify --name NAME")
+	}
+	if *format != "text" && *format != "json" {
+		return errors.New("format must be text or json")
+	}
+	if !*dryRun && *format != "text" {
+		return errors.New("--format=json requires --dry-run")
+	}
+	var c config.Config
+	if !*dryRun {
+		var err error
+		c, err = loadConfig()
+		if err != nil {
+			return err
+		}
 	}
 	archive, err := reproduction.OpenContext(ctx, *bundle)
 	if err != nil {
 		return err
 	}
 	defer archive.Close()
+	if *dryRun {
+		if *format == "json" {
+			encoder := json.NewEncoder(out)
+			encoder.SetIndent("", "  ")
+			return encoder.Encode(&archive.Plan)
+		}
+		return printPlan(out, &archive.Plan, true)
+	}
 	plan, meta, mapping, err := archive.ImportTo(ctx, c, *name, *repository, errOut)
 	if err != nil {
 		return err

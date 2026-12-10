@@ -190,6 +190,10 @@ func runWithCredentials(args []string, lookup func(string) (string, bool), out, 
 		return runMap(flags.Args()[1:], c, out, errOut)
 	}
 	if flags.NArg() >= 1 && flags.Arg(0) == "experiment" {
+		if flags.Arg(1) == "reproduce" {
+			return runRemote(flags.Args()[1:], config.Config{}, out, errOut,
+				func() (config.Config, error) { return loadConfig("", true) })
+		}
 		if flags.NArg() > 1 && remoteCommand(flags.Arg(1)) {
 			target := ""
 			if flags.Arg(1) == "list" || flags.Arg(1) == "stop" {

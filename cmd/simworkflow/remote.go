@@ -59,7 +59,12 @@ func runRemote(args []string, c config.Config, out, errOut io.Writer, loadWatch 
 		return runDelete(ctx, args[1:], c, out, errOut)
 	}
 	if command == "export" || command == "reproduce" {
-		return runReproduction(ctx, args, c, out, errOut)
+		return runReproduction(ctx, args, func() (config.Config, error) {
+			if command == "reproduce" && len(loadWatch) > 0 {
+				return loadWatch[0]()
+			}
+			return c, nil
+		}, out, errOut)
 	}
 	if command == "list" || command == "stop" {
 		return runLifecycle(ctx, args, c, out, errOut, loadWatch...)
