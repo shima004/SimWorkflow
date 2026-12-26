@@ -2,7 +2,7 @@
 
 [GitHub Releases](https://github.com/shima004/SimWorkflow/releases) から利用するOSとCPUに合うアーカイブと `checksums.txt` をダウンロードします。GoやDockerはCLIの起動には不要です。`agent build` を使用する場合はDocker CLI・BuildxとDockerデーモンが必要です。詳しくは [ビルド・登録ガイド](https://github.com/shima004/SimWorkflow/blob/main/docs/agent-build.md) を参照してください。実験ワーカーはLinuxコンテナ上で動作し、Windows・macOSではクライアントコマンドを利用します。
 
-この手順は配布アーカイブの `INSTALL.md` にも同梱されます。リポジトリが手元にあれば、接続設定の前に [サンプルで実行計画を確認](https://github.com/shima004/SimWorkflow/blob/main/README.md#まず実行計画を試す) できます。
+この手順は配布アーカイブの `INSTALL.md` にも同梱されます。リポジトリが手元にあれば、接続設定の前に [サンプルで実行計画を確認](https://github.com/shima004/SimWorkflow/blob/main/docs/experiment-yaml.md#サンプルを選ぶ) できます。
 
 ## 配布物の選択
 
