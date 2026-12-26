@@ -1,8 +1,6 @@
 # Pythonエージェントのコンテナテンプレート
 
-ADF互換のPythonエージェント用です。uvテンプレートは [rescue-python](https://github.com/shima004/rescue-python) の実行確認済み構成を基準にしています。pipテンプレートは従来の [adf-sample-agent-python](https://github.com/adf-python/adf-sample-agent-python) 向けです。
-uvテンプレートは、Python 3.14・ADF Core v0.2.18を使用します。pipテンプレートは従来のPython 3.13向けです。
-このテンプレート自体はエージェントのソースコードを含みません。Java連携を使わないPythonエージェントを対象とします。
+Java連携を使わないADF互換エージェント向けです。ソースは [rescue-python](https://github.com/shima004/rescue-python)（uv）または [adf-sample-agent-python](https://github.com/adf-python/adf-sample-agent-python)（pip）などを用意します。両方式とも [ビルド・登録](../../../docs/agent-build.md) 後に表示されるdigest付きの `image:` を実験YAMLに指定します。
 
 | 方式 | 対象 | Dockerfile |
 | --- | --- | --- |
@@ -11,12 +9,12 @@ uvテンプレートは、Python 3.14・ADF Core v0.2.18を使用します。pip
 
 ## uvを使う場合
 
-`pyproject.toml` と `uv.lock` で依存関係を管理する例です。
-共通の `Dockerfile.uv` を使用します。Python 3.14とuv 0.13.5が入った公式イメージ `ghcr.io/astral-sh/uv:0.13.5-python3.14-trixie-slim` で `uv sync --locked` を実行し、作成した仮想環境を `python:3.14-slim-trixie` の実行用イメージへ配置します。ビルド側と実行側でPython・Debianのバージョンをそろえています。
+`Dockerfile.uv` は `ghcr.io/astral-sh/uv:0.13.5-python3.14-trixie-slim` で `uv sync --locked` を実行し、仮想環境を `python:3.14-slim-trixie` にコピーします。
+
 使用できるイメージとタグは [公式のDocker連携手順](https://docs.astral.sh/uv/guides/integration/docker/) を参照してください。
 
 1. `Dockerfile.uv` と `.dockerignore` をエージェントリポジトリのルートへコピーします。
-2. 新規プロジェクトでは `pyproject.uv.toml` を `pyproject.toml` という名前でコピーします。既存の `pyproject.toml`・`uv.lock` がある場合はそれらを使用し、上書きしません。Python 3.14に対応していることを確認し、独自依存も保持してください。
+2. 新規プロジェクトでは `pyproject.uv.toml` を `pyproject.toml` という名前でコピーします。既存の `pyproject.toml`・`uv.lock` がある場合はそれらを使います。Python 3.14に対応していることを確認し、独自依存も保持してください。
 3. 比較したいモジュールを `src` 以下に追加します。
 4. 以下のコマンドでロックファイルを生成し、イメージをビルド・登録します。
 
@@ -26,12 +24,7 @@ simworkflow agent build --dockerfile Dockerfile.uv \
   --repository my-team/agent-python --tag v1 --push .
 ```
 
-`agent build` は設定済みの `REGISTRY_URL` へ登録し、実験YAMLに指定するdigest付きの `image:` を表示します。Docker CLI・Buildxと稼働中のDockerデーモンが必要です。認証やビルドのみの使い方は [ビルド・登録ガイド](../../../docs/agent-build.md) を参照してください。
-
-`uv lock` は依存関係とPython 3.14の取得にネットワークを使う場合があります。
-生成した `uv.lock` と `pyproject.toml` はエージェントリポジトリで管理してください。既存のロックをそのまま使う場合は `uv lock --check --python 3.14` で整合性だけを確認できます。
-テンプレートにはユーザーの依存構成に応じて作成する `uv.lock` を同梱していません。
-ロックファイルが存在しない場合や `pyproject.toml` と整合しない場合はDockerビルドが失敗します。
+`uv lock` はPythonや依存の取得にネットワークを使う場合があります。`uv.lock` と `pyproject.toml` は一緒に管理します。既存ロックは `uv lock --check --python 3.14` で整合性を確認できます。
 
 テンプレートの `pyproject.uv.toml` は、ADF Core v0.2.18と `rcrscore` v0.2.3をコミットで固定しています。
 Gitソースはエージェント側の `[tool.uv.sources]` に明示します。依存パッケージ自身のGitソース設定に頼らない形です。
@@ -46,15 +39,13 @@ uv add numpy
 ```
 
 取り込み後は `[tool.uv.sources]` の参照先を確認してください。ADF Coreを変更した場合は、そのバージョンに対応する `rcrscore` も指定します。
-ローカルでの実行例は以下です。シミュレータは別途起動しておきます。
+ローカルで試す場合は先にシミュレーターを起動します。
 
 ```sh
 uv run --locked python main.py --host localhost --port 27931
 ```
 
-Docker内ではビルド時に `/app/.venv` へインストールし、起動時は `/app/.venv/bin/python main.py` を直接実行します。
-起動時にはuvによる依存の解決・同期を行いません。設定ファイルの配置先と、以下の `docker run` の使い方はpipテンプレートと共通です。
-ホストの `.venv` は同梱の `.dockerignore` で除外し、イメージ内で作成した環境を使います。
+ホストの `.venv` は `.dockerignore` で除外します。コンテナではビルド時に作成した `/app/.venv/bin/python` を使います。
 
 詳細は [uvの依存管理](https://docs.astral.sh/uv/concepts/projects/dependencies/) を参照してください。
 
@@ -85,7 +76,6 @@ agent/
 simworkflow agent build --repository my-team/agent-python --tag v1 --push .
 ```
 
-登録先は設定済みの `REGISTRY_URL` を使います。リポジトリ名は自分のチームに合わせて変更します。
 ビルド時にGitリポジトリとPythonパッケージを取得するため、ネットワーク接続が必要です。
 
 ADF Coreの `uv.sources` で指定されている `rcrscore` は、pip用に先にGitからインストールします。
@@ -108,12 +98,10 @@ docker build --build-arg RCRS_CORE_REF=v0.2.3 \
 | 起動設定 | `/app/config/launcher.yaml` |
 | 起動処理 | `python main.py` |
 | ワーカーが生成する実験用設定 | `/work/modules/<role>/module.yaml` |
-| シミュレータ接続先の引数 | `--host simulator --port 27931` |
+| シミュレーター接続先の引数 | `--host localhost --port 27931` |
 
-ワーカーは `/app/config/module.yaml` を元に種類別の設定を生成し、`launcher.yaml` の `adf.agent.moduleconfig.filename` を生成ファイルへ変更します。元設定はこの固定パスに配置してください。
-モジュール設定の実装パスは、コンテナ内でインポートできる必要があります。
-`matrix` の候補をすべてイメージに含めれば、組み合わせごとの再ビルドは不要です。コードを変更した際は新しいイメージを作ります。
+[ワーカー](../../../internal/worker/agent.go) は種類別に設定を生成し、`launcher.yaml` の `adf.agent.moduleconfig.filename`、チーム名、事前計算ディレクトリを書き換えます。実行ユーザーに書き込み権限が必要です。事前計算では `main.py` に `--precompute` を渡します。
 
-プラットフォームは元設定へ選択したモジュールを反映し、`launcher.yaml` の参照先を実験専用の生成ファイルへ変更します。事前計算データも実験専用領域に保持し、本実行へ引き継ぎます。[実行手順](../../../docs/execution.md) を参照してください。
-現行のuvテンプレートは `rescue-python` の既存ロックと、新規プロジェクト用ひな形から生成したロックの両方でDockerビルド・ヘルプ起動・A*／D* Lite／クラスタリングのインポートを確認しています。ロックが古い場合のビルド拒否も確認済みです。
-Argo上の事前計算・本実行・S3保存の検証は従来の実験イメージの記録で、今回の統一後にArgo実験は再実行していません。pipテンプレートのDockerビルドも未確認です。
+`matrix` の候補をすべてインポートできるイメージなら、構成ごとの再ビルドは不要です。[実行手順](../../../docs/execution.md) も参照してください。
+
+uv版は既存・新規ロックでビルド、ヘルプ起動、モジュールのインポートを確認済みです。統一後のArgo実行とpip版のビルドは未検証です。

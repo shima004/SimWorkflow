@@ -1,10 +1,10 @@
 # 接続・実行のトラブル対応
 
-まず、設定の問題か、サービスへの接続・権限の問題かを切り分けます。接続確認に成功しても実験が動かない場合は、[実行や結果取得で困ったとき](#実行や結果取得で困ったとき) を参照してください。
+[設定と接続](#設定と読み取り接続を確認する) に問題がなければ [実行・結果取得](#実行や結果取得で困ったとき) を確認します。
 
 ## 設定と読み取り接続を確認する
 
-[接続設定](configuration.md) を用意した後、設定の不足や形式を調べる場合（キーストア方式ではOSストアを参照）：
+[接続設定](configuration.md) を用意した後、設定の不足や形式を調べる場合（keyring方式ではOSストアを参照）：
 
 ```sh
 simworkflow config check
@@ -17,7 +17,7 @@ simworkflow config check --connect
 ```
 
 `--connect` は3サービスを並行して調べ、サービスごとの結果を表示します。1つでも失敗すれば終了コードは1です。
-認証情報、接続先の値、レスポンス本文は出力しません。通信エラーも値を含まないメッセージに置き換えます。
+
 TLS証明書は検証し、リダイレクトは追跡しません。`HTTP_TIMEOUT` が各HTTPリクエストの制限時間です。
 
 | 対象 | 操作 | 確認する権限・範囲 |
@@ -26,13 +26,10 @@ TLS証明書は検証し、リダイレクトは追跡しません。`HTTP_TIMEO
 | S3 | 署名付き `HeadBucket` | `S3_BUCKET` の存在とアクセス |
 | Registry | `GET /v2/` | Registry V2 APIへのアクセス |
 
-書き込み、バケットの作成、Workflowの起動、イメージの登録は行いません。
-S3の `HeadBucket` 成功だけではオブジェクトの読み書き権限は確認できません。
-レジストリのAPIルートへのアクセス成功だけでは、個別リポジトリのpull/push権限は確認できません。
+S3のオブジェクトの読み書きや、レジストリのリポジトリごとのpull・push権限は、実際に使うバケットやリポジトリで確認してください。
 
 レジストリの認証は匿名・Basic・設定済みBearerトークンに対応します。
 Bearerチャレンジには匿名または同じオリジンのトークン取得先で対応します。Basicの認証情報は別オリジンのトークン取得先へ送信しません。
-設定済みBearerトークンが拒否された場合は、そのまま認証エラーにします。
 
 ## S3 の使用量を確認する
 
@@ -49,7 +46,7 @@ simworkflow s3 usage --prefix experiments/ --format json
 
 | 症状 | 確認・対処 |
 | --- | --- |
-| `config init` が既存ファイルのエラーになる | `config path` で場所を調べ、既存の設定を編集する |
+| 設定ファイルを編集したい | `config path` で保存先を確認する |
 | YAMLを変えても接続先が変わらない | 環境変数・作業ディレクトリの `.env` がYAMLより優先される。[優先順位](configuration.md#読み込み方式と優先順位) を確認する |
 | OSストアが使えない・ロックされている | OS側でストアを解除する。Linux／WSLではSecret Serviceが必要。[OSごとの要件](credentials.md#osごとの要件) を確認する |
 | 環境変数でS3のキーIDだけ変えると認証できない | OSストアのシークレットキーとは組み合わない。認証情報をサービス単位で一組指定する |
@@ -57,21 +54,16 @@ simworkflow s3 usage --prefix experiments/ --format json
 
 ## Argoの403
 
-認証成功と、Workflowへのアクセス権限は別です。APIの情報取得が成功していても、Workflow一覧が403になる場合があります。
-`argoWorkflow.namespace` が正しいことを確認し、管理者にトークンの対象と権限を確認してください。ServiceAccountのトークンを使う場合は、対象名前空間にRoleとRoleBindingが必要です。
+Workflow一覧で403が出たら、`argoWorkflow.namespace` とトークンの対象、名前空間内のRole・RoleBindingを確認します。
 
-[client-rbac.yaml](../examples/kubernetes/client-rbac.yaml) は、`argo-workflows` 名前空間の `simworkflow` ServiceAccount向けの例です。
-Workflowの作成・参照・停止に必要なpatchと、Podログの参照を許可します。クラスタ管理者が対象名前空間とServiceAccountを確認したうえで適用してください。
+[client-rbac.yaml](../examples/kubernetes/client-rbac.yaml) は `argo-workflows` 名前空間の `simworkflow` にWorkflowの作成・参照・停止・削除とPod・ログの参照を許可する例です。適用前に名前空間とServiceAccountを変更してください。
 
 ```sh
 # 管理者が、このリポジトリのルートで実行する例
 kubectl apply -f examples/kubernetes/client-rbac.yaml
 ```
 
-`experiment stop` はArgoのStop APIを使用し、内部で `workflows` の `patch` が必要です。一覧・送信に成功しても停止だけ403になる場合は、この権限を確認してください。以前のRBACサンプルを適用した環境では、管理者が更新後の内容を確認・適用する必要があります。CLIコマンド自体はRBACを変更しません。
-
-このファイルはCLIの利用者向けです。Workflow自身の実行に使うServiceAccountとexecutor権限には [executor-rbac.yaml](../examples/kubernetes/executor-rbac.yaml) を使用します。
-CLIはRBACを変更しません。
+停止だけ失敗する場合は `workflows` の `patch`、削除なら `delete` と [S3の権限](execution.md#実験と保存データを削除する) を確認します。実行Podの [executor権限](../examples/kubernetes/executor-rbac.yaml) と [CLIの権限](distribution.md#名前空間と実行権限) は別です。
 
 ## S3の404
 

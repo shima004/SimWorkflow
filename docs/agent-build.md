@@ -1,8 +1,16 @@
 # エージェントイメージのビルド・登録
 
-`agent build` は、エージェントのDockerfileをビルドし、設定済みの `REGISTRY_URL` へ登録します。Java・Python共通のコマンドです。実行にはDocker CLI・Buildxと、稼働中のDockerデーモンが必要です。
+`agent build` にはDocker CLI・Buildxと起動済みのDockerデーモンが必要です。
 
 ## 準備
+
+エージェント本体を用意し、言語に合わせてテンプレートのファイルをコピーします。ビルドコンテキストはエージェントのリポジトリです。
+
+| プロジェクト | テンプレート | 実験YAMLの `runtime` |
+| --- | --- | --- |
+| Gradleラッパーと `launch` タスクがある | [Java](../templates/agents/java/README.md) | `java` |
+| Python 3.14と `uv.lock` を使う | [Python（uv）](../templates/agents/python/README.md#uvを使う場合) | `python` |
+| Python 3.13と `requirements.txt` を使う | [Python（pip）](../templates/agents/python/README.md#pipを使う場合) | `python` |
 
 [接続設定](configuration.md) の `registry.url` または環境変数 `REGISTRY_URL` に、レジストリのルートURLを指定します。
 
@@ -11,7 +19,7 @@ registry:
   url: https://registry.example.com
 ```
 
-認証が必要なら `simworkflow credentials set registry` で登録します。環境変数から認証情報を渡すこともできます。[認証情報の管理](credentials.md) を参照してください。このコマンドにArgo・S3の設定や認証情報は不要です。
+登録に認証が必要なら [認証情報を設定](credentials.md) します。Argo・S3は不要です。
 
 ## ビルドして登録する
 
@@ -37,7 +45,7 @@ image: registry.example.com/my-team/agent-python@sha256:...
 
 表示された `image:` を実験YAMLの `spec.agents[].image` に指定します。実行ノードからも、このレジストリへのアクセスが必要です。プライベートレジストリならクラスタ側のイメージ取得用認証も別途設定します。
 
-`--push` を省略するとローカルビルドだけを行い、認証ストアへのアクセスやレジストリへのアップロードは行いません。ベースイメージや依存パッケージの取得はDockerfileに従って行います。
+`--push` を省略するとローカルでのビルドまでを行います。ベースイメージや依存パッケージの取得はDockerfileに従って行います。
 
 ```sh
 simworkflow agent build --repository my-team/agent-python --tag v1 \
@@ -46,7 +54,7 @@ simworkflow agent build --repository my-team/agent-python --tag v1 \
 
 ## オプション
 
-| 指定 | デフォルト | 内容 |
+| 指定 | 既定 | 内容 |
 | --- | --- | --- |
 | `--repository` | 必須 | レジストリ内のリポジトリパス |
 | `--tag` | `latest` | イメージのタグ |
@@ -59,12 +67,12 @@ simworkflow agent build --repository my-team/agent-python --tag v1 \
 
 ## 認証と一時ディスク容量
 
-`--push` 時はCLIが設定済みレジストリへ直接アップロードします。登録先の認証情報は `credentials set registry` または環境変数で指定します。ベースイメージを取得するための認証はDocker側の設定で行ってください。SimWorkflowは `docker login` やDocker認証ファイルへの書き込みを行いません。
+`--push` ではCLIが直接アップロードします。登録先の認証は `credentials set registry` または環境変数、ベースイメージの取得はDocker側で設定します。
 
 HTTPレジストリには `REGISTRY_URL=http://...` で登録でき、Dockerデーモンのinsecure-registry設定はアップロードに不要です。HTTPSを指定した場合は証明書を検証します。認証用トークンの取得先やアップロード先が別ホストへ転送されるレジストリには対応していません。
 
-イメージの一時アーカイブは制限した権限で作成し、コマンド終了時に削除します。ローカルのDockerイメージは残ります。イメージ相当の一時ディスク容量が必要です。`HTTP_TIMEOUT` は個々のHTTPリクエストに適用し、Dockerビルド全体には適用しません。
+イメージ相当の一時領域が必要です。終了時に一時アーカイブを削除し、Dockerイメージは残します。`HTTP_TIMEOUT` はHTTPリクエストごとに適用されます。
 
-Dockerfileと依存関係はユーザーのものをそのまま使用します。uvの場合も既存の `pyproject.toml`・`uv.lock` を変更しません。イメージに含めるファイルはDockerfileと `.dockerignore` で管理します。
+イメージに含めるファイルはDockerfileと `.dockerignore` で管理します。
 
-[Pythonテンプレート](../templates/agents/python/README.md)・[Javaテンプレート](../templates/agents/java/README.md)・[ドキュメント一覧](README.md)
+[最初の実験](quickstart.md)・[ドキュメント一覧](README.md)

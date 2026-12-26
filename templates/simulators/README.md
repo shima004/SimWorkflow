@@ -1,12 +1,10 @@
 # 改造したシミュレーターを使う
 
-自分でスコア関数やシミュレーション処理を変更したRCRSサーバーを、SimWorkflowの実験で使うためのガイドです。改造したサーバーをビルドし、[Dockerfile](Dockerfile) でイメージにまとめ、レジストリへ登録して実験YAMLから指定します。
-
-このテンプレートは、RCRSサーバーの構成とエージェント接続方式を維持する改造が対象です。事前計算・本実行の制御や接続プロトコルも変更した場合は、ランチャーやエージェント側との対応も必要です。
+スコア関数などを変更したRCRSサーバーを [Dockerfile](Dockerfile) でイメージ化し、実験に使います。起動方法や接続プロトコルも変える場合はランチャーやエージェントの対応が必要です。
 
 ## 1. 改造後のサーバーを用意する
 
-自分のサーバーリポジトリの手順でビルドし、実行に必要なファイルを次の構成にまとめます。ビルドタスク名や依存バージョンは、そのリポジトリで指定したものを使います。
+サーバー側の手順でビルドし、実行ファイルを次の構成にまとめます。
 
 ```text
 my-simulator-build/                  # Dockerのビルドコンテキスト
@@ -29,7 +27,7 @@ my-simulator-build/                  # Dockerのビルドコンテキスト
 
 ## 2. CLIが使う起動方法に合わせる
 
-CLIのワーカーは、シミュレーターコンテナで次のコマンドを直接起動します。事前計算の場合の例です。
+[ワーカーの起動処理](../../internal/worker/process.go) は、シミュレーターコンテナで次のコマンドを直接起動します。事前計算の場合の例です。
 
 ```sh
 java -jar /opt/rcrs-server/jars/rcrs-server-launcher.jar precompute \
@@ -37,7 +35,7 @@ java -jar /opt/rcrs-server/jars/rcrs-server-launcher.jar precompute \
   --log /work/logs/precompute --team my-team
 ```
 
-本実行ではモードを `comprun`、ログ保存先を `/work/logs/simulation` にして、別Podで起動します。ワーカーがコマンドを指定するため、イメージの `ENTRYPOINT` だけを独自の起動スクリプトへ変えても、そのスクリプトは実験時には使われません。
+本実行ではモードを `comprun`、ログ保存先を `/work/logs/simulation` にして、別Podで起動します。[事前計算を省略](../../docs/experiment-yaml.md#事前計算を省略する) する場合は本実行だけが起動します。ワーカーがコマンドを指定するため、イメージの `ENTRYPOINT` だけを独自の起動スクリプトへ変えても、そのスクリプトは実験時には使われません。
 
 | 項目 | 条件 |
 | --- | --- |
@@ -62,7 +60,7 @@ simworkflow agent build \
   --push ./my-simulator-build
 ```
 
-専用の `simulator build` コマンドはありません。現在の `agent build` はDockerfileのビルド・登録処理なので、シミュレーターにも使えます。登録先は設定済みの `REGISTRY_URL` です。認証やコマンドの詳細は [ビルド・登録](../../docs/agent-build.md) を参照してください。ソースから実行する場合は、先頭の `simworkflow` を `go run ./cmd/simworkflow` に置き換えます。
+`agent build` はシミュレーターにも使えます。レジストリ設定と認証は [ビルド・登録](../../docs/agent-build.md) を参照してください。
 
 ローカルビルドだけなら `--push` を省略します。大きいレイヤーのアップロードでタイムアウトする場合は、コマンドの先頭に `HTTP_TIMEOUT=15m` を付けるなど、転送に必要な時間を指定します。
 
@@ -91,7 +89,7 @@ spec:
     collect: [score, simulatorLogs, agentLogs]
 ```
 
-実験ノードからもそのイメージを取得できる必要があります。イメージの参照先を変更した新しい実験を送信してください。既存Workflowや `experiment retry` は保存済みのイメージを使うため、その参照先は変わりません。helperは引き続きSimWorkflow用のものを使います。
+実験ノードからイメージを取得できることを確認し、新規実験として送信します。`experiment retry` は元のイメージを使います。
 
 ## 5. 小さい実験で確認する
 

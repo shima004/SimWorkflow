@@ -2,6 +2,8 @@
 
 [GitHub Releases](https://github.com/shima004/SimWorkflow/releases) から利用するOSとCPUに合うアーカイブと `checksums.txt` をダウンロードします。GoやDockerはCLIの起動には不要です。`agent build` を使用する場合はDocker CLI・BuildxとDockerデーモンが必要です。詳しくは [ビルド・登録ガイド](https://github.com/shima004/SimWorkflow/blob/main/docs/agent-build.md) を参照してください。実験ワーカーはLinuxコンテナ上で動作し、Windows・macOSではクライアントコマンドを利用します。
 
+この手順は配布アーカイブの `INSTALL.md` にも同梱されます。リポジトリが手元にあれば、接続設定の前に [サンプルで実行計画を確認](https://github.com/shima004/SimWorkflow/blob/main/README.md#まず実行計画を試す) できます。
+
 ## 配布物の選択
 
 | OS | 配布ファイルのOS表記 | 形式 |
@@ -45,11 +47,7 @@ simworkflow credentials set s3
 simworkflow config check
 ```
 
-接続設定と認証情報は利用者ごとに保存されるため、以後はどのディレクトリからでも実行できます。新規設定ではOSの資格情報ストアを使用し、認証情報はYAMLへ書きません。SimScopeは任意機能です。
-
-Argoの認証には `simworkflow credentials set argo`、レジストリのユーザー名・パスワードには `simworkflow credentials set registry`、トークンには `simworkflow credentials set registry --auth token` を使います。OSストアを使わないCI向けの方式やLinux／WSLの要件は [認証情報ガイド](https://github.com/shima004/SimWorkflow/blob/main/docs/credentials.md) を参照してください。
-
-接続設定の詳しい書式は [接続設定ガイド](https://github.com/shima004/SimWorkflow/blob/main/docs/configuration.md) を参照してください。
+認証情報はOSの資格情報ストアへ保存します。Argoには `simworkflow credentials set argo`、レジストリには `simworkflow credentials set registry` を使います。トークン認証なら後者に `--auth token` を付けます。Linux／WSLやCIの要件は [認証情報ガイド](https://github.com/shima004/SimWorkflow/blob/main/docs/credentials.md) を参照してください。
 
 ## 更新
 
@@ -68,15 +66,15 @@ simworkflow self-update --version v0.1.2
 simworkflow --version
 ```
 
-`--prerelease` を省略すると正式リリースだけを探します。このプロジェクトでは `v0.x` をプレリリースとして公開するため、v0.xを使う場合はこのオプションを付けます。`--version` は公開済みのタグへ置き換えて指定してください。プレリリースも対象にできます。古いバージョンへのダウングレードは行わず、同じバージョンなら置き換えを省略します。
+既定では正式リリースを探します。`v0.x` を含めるには `--prerelease`、新しいバージョンを直接指定するには `--version` に公開済みタグを渡します。
 
-GitHub ReleasesからOS・CPUに合うアーカイブと `checksums.txt` を取得し、SHA-256と新しいCLIの起動を確認してから置き換えます。ダウンロード・検証・起動確認が失敗した場合は、インストール済みCLIを変更しません。置き換え後に復旧が必要になった場合は、表示されたバックアップの案内に従ってください。
+新しいCLIのSHA-256と起動を確認してから置き換えます。復旧が必要なら表示されたバックアップの案内に従います。
 
-更新に接続設定やGitHubトークンは不要です。設定・認証情報はそのまま使えます。インストール先への書き込み権限が必要で、自動で管理者権限へ昇格しません。
+インストール先の書き込み権限が必要です。接続設定と認証情報は引き継がれます。
 
-通常の `go run`・開発ビルド（バージョンが `dev`）では確認だけが可能で、実ファイルの更新は拒否します。このコマンドを搭載していない旧CLIでは、新しいアーカイブを手動で取得・チェックサム確認して、最初の1回だけ実行ファイルを置き換えてください。その後は自己更新を使えます。
+自己更新に対応していない旧CLIは、初回のみ手動で更新してください。
 
-更新によってCLIに埋め込まれた既定helperも切り替わります。設定やオプションでのhelper上書きは引き続き優先します。送信済みの実験は変更しません。
+既定のhelperも更新されます。設定による上書きと送信済み実験には影響しません。
 
 ## 更新できない場合
 

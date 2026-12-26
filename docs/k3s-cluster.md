@@ -1,13 +1,13 @@
 # K3s で Kubernetes クラスタを用意する
 
-手元の管理端末から Ansible を実行し、既存の Linux ノードに SimWorkflow の実行基盤となる Kubernetes クラスタを作ります。K3s server 1 台で始められます。実験用のリソースを増やす場合は agent を追加できます。server も既定で Pod を実行します。この構成では server が停止すると Kubernetes API を利用できなくなります。
+AnsibleでLinuxノードにK3sを導入します。serverは1台で、実験Podも実行します。容量はagentの追加で増やせます。server停止中はKubernetes APIを利用できません。
 
 ## 1. 前提条件を確認する
 
 - 対象は systemd が動く Linux ノードです。各ノードに Ansible が対応する Python 3、sudo、固有のホスト名を用意します。OS ごとの cgroups などの要件と最小リソースは [K3s の要件](https://docs.k3s.io/installation/requirements) を確認してください。
 - 管理端末に [Ansible](https://docs.ansible.com/projects/ansible/latest/installation_guide/intro_installation.html) を入れ、このリポジトリを取得します。playbook は `ansible-core` の組み込みモジュールで動きます。管理端末から各ノードへ SSH 接続し、sudo で root 権限を取得できることを確認してください。
 - 各ノードから K3s インストーラー（`get.k3s.io`）、K3s リリースの配布先、必要なコンテナイメージのレジストリへ到達できるようにします。バージョンを指定しない場合は stable チャネルにもアクセスします。
-- SimWorkflow Helm チャートは Kubernetes 1.28 以降と Helm 3.19 以降を前提とし、実験ノードには `linux/amd64` が必要です。K3s 本体に加え、チャートのサービスと実験 Pod の CPU・メモリ・ディスク容量を確保してください。[チャートの前提条件](../charts/simworkflow/README.md#前提)と[最初の実験のリソース例](quickstart.md#3-実験yamlを用意する)を参照してください。
+- 実験ノードは `linux/amd64` です。[チャートの前提条件](../charts/simworkflow/README.md#前提) と [実験Podの要求量](quickstart.md#3-実験yamlを用意する) を確認します。
 
 | 通信元 | 宛先 | ポート・用途 |
 | --- | --- | --- |
@@ -46,13 +46,14 @@ ansible_user=cluster-admin
 
 ```sh
 ansible-inventory -i inventory.ini --graph
+ansible-playbook -i inventory.ini ops/ansible/k3s-cluster.yml --syntax-check
 ansible -i inventory.ini k3s_nodes -b -m ansible.builtin.ping
 ansible-playbook -i inventory.ini ops/ansible/k3s-cluster.yml
 ```
 
-[導入 playbook](../ops/ansible/k3s-cluster.yml) は server の API とノードが準備できてから、server 上のトークンで agent を参加させ、各 agent が Ready になるのを待ちます。server の初回導入では stable チャネルを使います。バージョンを固定する場合は `-e k3s_version=リリースタグ` を追加し、`v` から始まる K3s の正式なタグを指定します。新規 agent はインストール済み server と同じバージョンを使います。
+[playbook](../ops/ansible/k3s-cluster.yml) はserverの準備後にagentを参加させ、各ノードがReadyになるまで待ちます。新規serverは既定でstableを使います。固定するには `-e k3s_version=リリースタグ` に `v` で始まる正式タグを指定します。新規agentはserverと同じバージョンです。
 
-agent を後から追加する場合はインベントリに追記し、server を含めて再実行します。再実行時は既存のサービスを再利用します。K3s のアップグレードや既存ノードの名前・API 接続先の変更は個別に管理してください。server のみの構成では、Ansible が `k3s_agents` に一致するホストがないという警告を表示し、agent の処理をスキップすることがあります。
+agent追加時はインベントリに追記し、serverを含めて再実行します。既存サービスは再利用されるため、更新やノード名・API接続先の変更は別途行います。serverのみの場合はagent対象なしの警告が出ることがあります。
 
 ## 4. ノードが Ready か確認する
 
@@ -90,8 +91,6 @@ kubectl get nodes -o wide
 
 ## 6. SimWorkflow の実行基盤を導入する
 
-同じ端末で `KUBECONFIG` を設定した状態で、[SimWorkflow Helm チャートの前提条件](../charts/simworkflow/README.md#前提)、[Secret の作成](../charts/simworkflow/README.md#認証情報を用意する)、[チャートのインストール](../charts/simworkflow/README.md#一式をインストールする)へ進みます。K3s 既定の Traefik を使う場合は、チャートの ingress-nginx 向け設定例を環境に合わせて調整してください。
+`KUBECONFIG` を設定した端末で [Helmチャート](../charts/simworkflow/README.md#前提) を導入し、[最初の実験](quickstart.md) で確認します。K3s既定のTraefikを使う場合は、ingress-nginx向けの設定例を調整します。
 
-HTTP レジストリを使う構成では、チャートの[インストール手順](../charts/simworkflow/README.md#一式をインストールする)にある [HTTP レジストリ用 playbook](../ops/ansible/k3s-http-registry.yml) を同じインベントリで実行できます。イメージ参照と同じホスト名・ポートを `registry_host` に指定します。設定を変更したノードでは K3s が再起動します。
-
-チャートを導入して CLI の接続を設定したら、[最初の実験](quickstart.md)で動作を確認します。
+HTTPレジストリには同じインベントリを使えます。変更したノードでK3sが再起動するため、[適用前の注意](../ops/ansible/README.md#httpレジストリの注意点) を確認してください。
