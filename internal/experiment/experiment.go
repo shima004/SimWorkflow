@@ -43,6 +43,7 @@ type SimulatorParameters struct {
 }
 
 type Container struct {
+	Java       *JavaOptions         `yaml:"java,omitempty" json:"java,omitempty"`
 	Parameters *SimulatorParameters `yaml:"parameters,omitempty" json:"parameters,omitempty"`
 	Image      string               `yaml:"image" json:"image"`
 	Resources  Resources            `yaml:"resources" json:"resources"`
@@ -88,6 +89,7 @@ func (c CPU) MilliCores() (int64, error) {
 }
 
 type Agent struct {
+	Java            *JavaOptions         `yaml:"java,omitempty" json:"java,omitempty"`
 	DevelopData     DevelopData          `yaml:"developData,omitempty" json:"developData,omitempty"`
 	Name            string               `yaml:"name" json:"name"`
 	Runtime         string               `yaml:"runtime,omitempty" json:"runtime,omitempty"`
@@ -220,6 +222,9 @@ func (e *Experiment) Validate() error {
 		}
 	}
 	checkContainer("spec.simulator", e.Spec.Simulator.Image, e.Spec.Simulator.Resources)
+	if _, err := e.Spec.Simulator.SimulatorHeaps(); err != nil {
+		add("spec.simulator.java.maxHeapPercentage", err.Error())
+	}
 	if p := e.Spec.Simulator.Parameters; p != nil && p.Timesteps != nil && (*p.Timesteps <= 0 || int64(*p.Timesteps) > 2147483647) {
 		add("spec.simulator.parameters.timesteps", "must be an integer between 1 and 2147483647")
 	}
@@ -248,6 +253,19 @@ func (e *Experiment) Validate() error {
 			}
 			if _, err := resources.MemoryBytes(); err != nil {
 				add(rolePath+".memory", err.Error())
+			}
+		}
+		if a.Runtime == "python" {
+			if a.Java != nil {
+				add(path+".java", "only valid for Java agents")
+			}
+		} else if a.Java.HasMaxHeapPercentage() {
+			cfg := Configuration{Java: a.Java, Resources: a.Resources, ResourcesByRole: a.ResourcesByRole}
+			for _, role := range Roles() {
+				if _, err := cfg.JavaHeapMiB(role); err != nil {
+					add(path+".java.maxHeapPercentage", err.Error())
+					break
+				}
 			}
 		}
 		for _, key := range sortedKeys(a.Modules) {

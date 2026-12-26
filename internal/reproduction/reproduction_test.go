@@ -375,3 +375,45 @@ func TestBundleRejectsTamperingTraversalAndMissingBlobs(t *testing.T) {
 		})
 	}
 }
+
+func TestJavaHeapReproduction(t *testing.T) {
+	e, err := experiment.ReadFile("../../examples/experiments/precompute-baseline.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := experiment.BuildPlan(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved experiment.Plan
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := reproduction.ValidatePlan(&saved); err != nil {
+		t.Fatal(err)
+	}
+	r := &saved.Runs[0]
+	if got, err := r.Configuration.JavaHeapMiB("policeForce"); err != nil || got != 1843 {
+		t.Fatalf("%d %v", got, err)
+	}
+	heaps, err := r.Simulator.SimulatorHeaps()
+	if err != nil || len(heaps) != 6 || heaps[0].MiB != 2467 {
+		t.Fatalf("%v %v", heaps, err)
+	}
+	*r.Simulator.Java.MaxHeapPercentage = 0
+	r.ID = experiment.RunIdentity(*r)
+	if err := reproduction.ValidatePlan(&saved); err == nil || !strings.Contains(err.Error(), "spec.simulator.java.maxHeapPercentage") {
+		t.Fatal(err)
+	}
+	*r.Simulator.Java.MaxHeapPercentage = 90
+	*r.Configuration.Java.MaxHeapPercentage = 101
+	r.Configuration.ID = experiment.ConfigurationIdentity(r.Configuration)
+	r.ID = experiment.RunIdentity(*r)
+	if err := reproduction.ValidatePlan(&saved); err == nil || !strings.Contains(err.Error(), "maxHeapPercentage") {
+		t.Fatal(err)
+	}
+}

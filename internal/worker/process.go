@@ -87,13 +87,37 @@ func (w *readyWriter) Write(data []byte) (int, error) {
 	return n, nil
 }
 
+func serverCommand(root string, c Config) ([]string, error) {
+	phase := c.Stage
+	mode := "precompute"
+	if phase == "simulation" {
+		mode = "comprun"
+	}
+	args := []string{"java", "-jar", "/opt/rcrs-server/jars/rcrs-server-launcher.jar", mode, "--nogui", "--map", filepath.Join(root, "scenario/map"), "--config", filepath.Join(root, "scenario/config"), "--log", filepath.Join(root, "logs", phase), "--team", c.Run.Configuration.Agent}
+	sim := c.Run.Simulator
+	heaps, err := sim.SimulatorHeaps()
+	if err != nil {
+		return nil, err
+	}
+	memoryStart := len(args)
+	for _, heap := range heaps {
+		if phase == Precompute && heap.Name != "kernel" {
+			continue
+		}
+		args = append(args, "--memory", fmt.Sprintf("%s=%dm", heap.Name, heap.MiB))
+	}
+	if len(heaps) > 0 {
+		fmt.Printf("server: %s memory=%s maxHeapPercentage=%d %s\n", phase, sim.Resources.Memory, *sim.Java.MaxHeapPercentage, strings.Join(args[memoryStart:], " "))
+	}
+	return args, nil
+}
+
 func runServer(ctx context.Context, root string, c Config) error {
 	for _, phase := range []string{c.Stage} {
-		mode := "precompute"
-		if phase == "simulation" {
-			mode = "comprun"
+		args, err := serverCommand(root, c)
+		if err != nil {
+			return err
 		}
-		args := []string{"java", "-jar", "/opt/rcrs-server/jars/rcrs-server-launcher.jar", mode, "--nogui", "--map", filepath.Join(root, "scenario/map"), "--config", filepath.Join(root, "scenario/config"), "--log", filepath.Join(root, "logs", phase), "--team", c.Run.Configuration.Agent}
 		p, err := start(root, phase, "server", "/opt/rcrs-server", args, true)
 		if err != nil {
 			return err

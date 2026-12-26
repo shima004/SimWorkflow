@@ -29,6 +29,7 @@ type AgentSummary struct {
 }
 
 type Configuration struct {
+	Java            *JavaOptions         `json:"java,omitempty"`
 	DevelopData     DevelopData          `json:"developData,omitempty"`
 	ID              string               `json:"id"`
 	Agent           string               `json:"agent"`
@@ -83,6 +84,8 @@ func BuildPlan(e *Experiment) (*Plan, error) {
 			plan.UnresolvedMaps = true
 		}
 	}
+	simulator := e.Spec.Simulator
+	simulator.Java = simulator.Java.forPlan()
 	for _, agent := range e.Spec.Agents {
 		count := 0
 		err := expand(agent, func(modules, groups map[string]string, developData DevelopData) error {
@@ -94,11 +97,12 @@ func BuildPlan(e *Experiment) (*Plan, error) {
 				runtime = "java"
 			}
 			configuration := Configuration{Agent: agent.Name, Runtime: runtime, Image: agent.Image, Resources: agent.Resources, ResourcesByRole: maps.Clone(agent.ResourcesByRole), Modules: maps.Clone(modules), Groups: maps.Clone(groups), DevelopData: cloneDevelopData(developData)}
+			configuration.Java = agent.Java.forPlan()
 			configuration.ID = "config-" + digest(configuration)
 			count++
 			for _, m := range conditionMaps {
 				for _, seed := range e.Spec.Conditions.Seeds {
-					run := Run{SkipPrecompute: e.Spec.Execution.SkipPrecompute, Configuration: configuration, Simulator: e.Spec.Simulator, Map: m, Seed: seed}
+					run := Run{SkipPrecompute: e.Spec.Execution.SkipPrecompute, Configuration: configuration, Simulator: simulator, Map: m, Seed: seed}
 					run.ID = "run-" + digest(run)
 					plan.Runs = append(plan.Runs, run)
 				}

@@ -110,4 +110,4 @@ spec:
 
 イメージ内の固定パスへログを書く実装では、`--log` で指定された段階別ログディレクトリへ出力するように変更してください。
 
-`spec.simulator.resources` はコンテナのCPU・メモリ指定です。複数JVMのヒープ上限はランチャー側の設定なので、改造によって使用量が変わる場合は両方を合わせて確認します。詳しくは [シミュレーターの実行仕様](../../docs/simulator.md) を参照してください。
+`spec.simulator.resources` はコンテナのCPU・メモリ指定です。`spec.simulator.java.maxHeapPercentage` を指定すると、標準ランチャーの `--memory` で各 JVM の最大ヒープを上書きします。省略するとカスタムイメージの既定値を維持します。詳しくは [シミュレーターの実行仕様](../../docs/simulator.md) を参照してください。

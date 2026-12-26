@@ -3,6 +3,7 @@ package worker
 import (
 	"bufio"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -114,6 +115,26 @@ func prepareAgent(root string, c Config, role string) (string, error) {
 	return output, nil
 }
 
+//go:embed java-heap.gradle
+var javaHeapScript string
+
+func heapScriptPath(root, role string) string {
+	return filepath.Join(root, "modules", role, "java-heap.gradle")
+}
+
+func prepareJavaHeap(root string, c Config, role string) error {
+	cfg := c.Run.Configuration
+	heap, err := cfg.JavaHeapMiB(role)
+	if err != nil || heap == 0 {
+		return err
+	}
+	if err := os.WriteFile(heapScriptPath(root, role), []byte(fmt.Sprintf(javaHeapScript, heap)), 0644); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %s Java memory=%s maxHeapPercentage=%d -Xmx%dm\n", AgentActor(role), c.Stage, cfg.ResourcesForRole(role).Memory, *cfg.Java.MaxHeapPercentage, heap)
+	return nil
+}
+
 func agentCommand(c Config, phase, module string, counts []int, root, role string) []string {
 	counts = append([]int(nil), counts...)
 	if phase == "precompute" {
@@ -144,7 +165,11 @@ func agentCommand(c Config, phase, module string, counts []int, root, role strin
 	if len(c.Run.Configuration.DevelopData) > 0 {
 		arguments = append(arguments, "-dev", "true", "-df", developDataPath(root, role))
 	}
-	return []string{"./gradlew", "--offline", "--no-daemon", "launch", "--args=" + strings.Join(arguments, " ")}
+	cmd := []string{"./gradlew", "--offline", "--no-daemon"}
+	if c.Run.Configuration.Java.HasMaxHeapPercentage() {
+		cmd = append(cmd, "--init-script", heapScriptPath(root, role))
+	}
+	return append(cmd, "launch", "--args="+strings.Join(arguments, " "))
 }
 
 func runAgent(ctx context.Context, root string, c Config, role string) error {
@@ -192,6 +217,11 @@ func runAgent(ctx context.Context, root string, c Config, role string) error {
 			case <-ctx.Done():
 				return errors.New("agent startup deadline reached")
 			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if c.Run.Configuration.Runtime != "python" {
+			if err := prepareJavaHeap(root, c, role); err != nil {
+				return err
 			}
 		}
 		p, err := start(root, phase, actor, "/app", agentCommand(c, phase, module, counts, root, role), false)
