@@ -4,7 +4,9 @@
 
 ## 保存する
 
-Argo APIから対象Workflowを参照でき、元のS3とレジストリからマップ・イメージを取得できる状態で実行してください。削除やレジストリのガベージコレクションで入力が失われる前に保存します。
+元の環境で `simworkflow experiment list` を実行し、終了済みのWorkflow名を確認します。ArgoからWorkflowを参照でき、S3とレジストリからマップ・イメージを取得できるうちに保存してください。
+
+再送信した場合も、ZIPはWorkflowごとに作成します。元のWorkflow名なら全体の計画、再送信先の名前ならその部分計画を保存します。複数の試行から成功結果をまとめて取得するには [`download --with-retries`](retry.md#再送信分を含めて結果を取得する) を使います。
 
 ```sh
 simworkflow experiment export --output experiment.zip WORKFLOW_NAME
@@ -15,7 +17,7 @@ simworkflow experiment export --include-logs --output experiment-with-logs.zip W
 
 オプションはWorkflow名より前に置きます。`--output` の省略時は `WORKFLOW_NAME.zip` です。保存先には新しいファイル名を指定します。対象は `Succeeded`・`Failed`・`Error` で終了したWorkflowです。
 
-保存内容は次のとおりです。
+別の端末で再実行する場合は、作成したZIPをそのままコピーします。
 
 | 内容 | ZIP内の場所 |
 | --- | --- |
@@ -64,6 +66,13 @@ simworkflow experiment reproduce \
   --name reproduced-experiment \
   --image-repository my-account/reproduced \
   --service-account simworkflow
+```
+
+送信後は、表示されたWorkflow名を `NEW_WORKFLOW_NAME` に指定します。
+
+```sh
+simworkflow experiment status --watch NEW_WORKFLOW_NAME
+simworkflow experiment results NEW_WORKFLOW_NAME
 ```
 
 元のサービスへの接続は不要です。新旧run IDの対応は復元先の `reproduction.json` に残ります。ZIP内の事前計算データは調査用です。[事前計算を省略](experiment-yaml.md#事前計算を省略する) した計画以外は事前計算からやり直します。

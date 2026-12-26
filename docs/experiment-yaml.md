@@ -11,7 +11,11 @@ simworkflow experiment plan -f experiment.yaml
 
 ## サンプルを選ぶ
 
-リポジトリのルートから `-f` に次のファイルを指定できます。回数は各サンプルの `plan` が示す実行数です。
+接続設定なしで実行計画を試せます。リポジトリのルートで次を実行すると、3構成 × 1マップ × 3シードで `Total runs: 9` と表示されます。
+
+```sh
+simworkflow experiment plan -f examples/experiments/module-comparison.yaml
+```
 
 | 定義 | 確認する内容 | 実行数 |
 | --- | --- | ---: |
