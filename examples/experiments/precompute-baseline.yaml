@@ -7,6 +7,9 @@ metadata:
 
 spec:
   simulator:
+    java:
+      # 省略時は既存の配分を維持。90%でもヒープ外メモリなどでOOMになる可能性がある。
+      maxHeapPercentage: 90
     image: ghcr.io/shima004/rcrs-server:v1.0.4
     resources:
       cpu: 2
@@ -15,6 +18,9 @@ spec:
   agents:
     - name: baseline
       runtime: java
+      java:
+        # 省略時はイメージの設定を維持。ヒープ外のメモリ使用量によっては90%でもOOMになる可能性がある。
+        maxHeapPercentage: 90
       # Javaテンプレートでビルドし、実行ノードからpullできる場所へ登録する。
       image: registry.example.com/my-team/agent-java:v1
       resources:

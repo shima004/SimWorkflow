@@ -25,9 +25,11 @@ Pythonエージェントの定義例は [python-module-comparison.yaml](../examp
 | `metadata.description` | 任意 | 説明 |
 | `spec.simulator.image` | 必須 | シミュレーターのイメージ |
 | `spec.simulator.resources` | 必須 | シミュレーターのCPU・メモリ |
+| `spec.simulator.java.maxHeapPercentage` | 任意。イメージの設定を維持 | メモリ上限の 1〜100%（整数）を[標準サーバーの既定比率で配分](simulator.md#サーバーの最大ヒープ) |
 | `spec.simulator.parameters.timesteps` | 任意。マップの設定を使用 | 正の整数、最大2,147,483,647 |
 | `spec.agents` | 1件以上 | エージェント定義。各定義の `name`・`image`・`resources` は必須 |
 | `spec.agents[].runtime` | 任意。`java` | `java` または `python` |
+| `spec.agents[].java.maxHeapPercentage` | 任意。イメージの設定を維持 | Java のみ。メモリ上限に対する最大ヒープの割合（1〜100 の整数） |
 | `spec.conditions.maps` | 1件以上 | `name` と登録済みの `versions` 配列、または直接参照の `source` |
 | `spec.conditions.seeds` | 1件以上 | 重複のない整数配列 |
 | `spec.execution.skipPrecompute` | 任意。デフォルトは `false` | `true` にすると本実行だけを起動する |
@@ -84,7 +86,7 @@ CPU量の指定は専用の物理コアを占有する指定ではありませ�
 例で種類別の上書きを省略すると、1回の実行にシミュレーター2 CPU・4Gi、各種類のエージェント4 CPU・8Giを割り当てます。
 3種類の合計を含めて14 CPU・28Gi、4回同時実行では56 CPU・112Giです。結果収集などの補助コンテナに必要なリソースはこの計算に含みません。
 
-これらの設定はコンテナに対するもので、JVMなどのアプリケーション内部のメモリ設定は別途決定します。
+サーバーと Java エージェントは、それぞれ `java.maxHeapPercentage` を指定した場合に限り、各コンテナのメモリ上限から最大ヒープを計算します。
 
 ### 種類ごとの上書き
 
@@ -115,6 +117,27 @@ resourcesByRole:
 
 センターだけの個別指定や未知の種類名は受け付けません。事前計算と本実行では同じリソース設定を使います。
 種類別リソースも構成ID・実行IDの生成対象になり、結果の実行条件として保存します。
+
+### Java エージェントの最大ヒープ
+
+`spec.agents[]` の各項目で割合を指定できます。`runtime` 省略時も Java として扱います。Python では `java` を指定できません。
+
+```yaml
+- name: baseline
+  runtime: java
+  image: registry.example.com/my-team/agent-java:v1
+  java:
+    maxHeapPercentage: 90
+  resources: {cpu: 2, memory: 4Gi}
+  resourcesByRole:
+    policeForce: {cpu: 1, memory: 2Gi}
+```
+
+事前計算・本実行とも、種類ごとのメモリ上限に割合を掛け、MiB 未満を切り捨てます。計算結果が 1 MiB 未満になる設定はエラーです。上の例では警察が `-Xmx1843m`、消防と救急がそれぞれ `-Xmx3686m` です。
+
+**90% でも OOMKilled になる可能性があります。** 同じコンテナで Gradle、JVM のヒープ外メモリ、スレッドスタックなどもメモリを使います。余裕が足りない場合は割合を下げてください。`-Xms` は変更しないため、既存の初期ヒープが計算後の最大ヒープを超えると JVM は起動できません。
+
+割合を省略した場合（`java: {}` を含む）は Gradle の起動方法を変更せず、イメージのヒープ設定を維持します。割合が記録されていない過去の計画を再現する場合も同様です。明示した割合は 90% を含めて計画に保存し、構成 ID と実行 ID に反映します。
 
 ## 固定モジュールと組み合わせ
 

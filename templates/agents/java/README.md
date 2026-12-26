@@ -53,7 +53,7 @@ simworkflow agent build --repository my-team/agent-java --tag v1 --push .
 `matrix` の候補をすべてイメージに含めれば、組み合わせごとの再ビルドは不要です。コードを変更した際は新しいイメージを作ります。
 
 プラットフォームは元設定へ選択されたモジュールを反映し、`-mc` で指定して起動します。事前計算データは実験専用領域に保持し、本実行へ引き継ぎます。[実行手順](../../../docs/execution.md) を参照してください。
-CPU・メモリの制限とJVMのヒープ設定は別です。元の `build.gradle` の `launch` タスクは `maxHeapSize = '2048m'` を指定しているため、変更が必要ならエージェント側のビルド設定も調整します。
+`java.maxHeapPercentage` を省略するとイメージの設定をそのまま使います。指定した場合のみ、SimWorkflow は起動時に Gradle init script を渡し、`launch`（`JavaExec`）の `maxHeapSize`、`-Xmx`、`-XX:MaxHeapSize` を[実験 YAML の割合](../../../docs/experiment-yaml.md#java-エージェントの最大ヒープ)から計算した値で上書きします。既存イメージの再ビルドは不要です。Gradle 自身のヒープとエージェントの `-Xms` は変更しません。
 
 公開サンプルでDockerビルドに成功し、生成した設定をADFの `ModuleConfig` で読み込んで基準実装のクラスをロードできることを確認しています。
 Argo上で事前計算、データを読み込む本実行、結果のS3保存も確認しています。

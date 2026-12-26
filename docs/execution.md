@@ -30,8 +30,10 @@ flowchart LR
 | 対象 | 実験YAMLの設定 | 省略時 |
 | --- | --- | --- |
 | シミュレーター | `spec.simulator.resources` | CPU・メモリとも必須 |
+| シミュレーターの最大ヒープ | `spec.simulator.java.maxHeapPercentage` | イメージの設定を維持（[配分方法](simulator.md#サーバーの最大ヒープ)） |
 | エージェントの各種類 | `spec.agents[].resources` | CPU・メモリとも必須。3種類にそれぞれ適用 |
 | 種類ごとの上書き | `spec.agents[].resourcesByRole` | そのエージェントの `resources` を使用 |
+| Java エージェントの最大ヒープ | `spec.agents[].java.maxHeapPercentage` | イメージの設定を維持（[OOM に関する注意](experiment-yaml.md#java-エージェントの最大ヒープ)） |
 | 結果収集 | `spec.execution.collectorResources` | 1 CPU・256Mi |
 
 1 Podの主な要求量は「シミュレーター ＋ エージェント3種類 ＋ 結果収集」です。さらにArgo executorなどの分も必要です。事前計算と本実行は順番に起動するため、同じ実行で2段階分を同時には確保しません。`maxParallelRuns` は同時実行Pod数の上限です。

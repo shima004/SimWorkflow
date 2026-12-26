@@ -96,6 +96,11 @@ func TestAgentPhaseCommands(t *testing.T) {
 		c := Config{Run: experiment.Run{Configuration: experiment.Configuration{Runtime: runtime, Agent: "sample"}}}
 		pre := strings.Join(agentCommand(c, "precompute", "/work/module.cfg", counts, "/work", "fireBrigade"), " ")
 		run := strings.Join(agentCommand(c, "simulation", "/work/module.cfg", counts, "/work", "fireBrigade"), " ")
+		for _, cmd := range []string{pre, run} {
+			if strings.Contains(cmd, "--init-script") || runtime == "java" && !strings.HasPrefix(cmd, "./gradlew --offline --no-daemon launch --args=") {
+				t.Fatal(cmd)
+			}
+		}
 		if runtime == "java" {
 			if !strings.Contains(pre, "-t 1,0,1,0,1,0") || !strings.Contains(pre, "-pre true") || !strings.Contains(run, "-pre false") || !strings.Contains(run, "-t 4,1,3,1,2,1") {
 				t.Fatal("Java must precompute once per platoon role and disable precompute on the next launch")
@@ -386,5 +391,68 @@ func TestPrepareSimulationWithoutPrecompute(t *testing.T) {
 	cfg.PrecomputeDownload = &storage.Transfer{URL: server.URL}
 	if err := Prepare(context.Background(), t.TempDir(), cfg); err == nil {
 		t.Fatal("simulation without precompute accepted a handoff URL")
+	}
+}
+
+func TestPrepareJavaHeap(t *testing.T) {
+	root := t.TempDir()
+	role := "policeForce"
+	path := heapScriptPath(root, role)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{Run: experiment.Run{Configuration: experiment.Configuration{Runtime: "java", Resources: experiment.Resources{Memory: "4Gi"}, ResourcesByRole: map[string]experiment.Resources{role: {Memory: "2Gi"}}}}}
+	for _, opts := range []*experiment.JavaOptions{nil, {}} {
+		c.Run.Configuration.Java = opts
+		if err := prepareJavaHeap(root, c, role); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("unexpected heap script without percentage")
+		}
+	}
+	p := experiment.HeapPercentage(90)
+	c.Run.Configuration.Java = &experiment.JavaOptions{MaxHeapPercentage: &p}
+	for _, phase := range []string{"precompute", "simulation"} {
+		cmd := strings.Join(agentCommand(c, phase, "module.cfg", make([]int, 6), root, role), " ")
+		if !strings.Contains(cmd, "--init-script "+path+" launch") {
+			t.Fatal(cmd)
+		}
+	}
+	if err := prepareJavaHeap(root, c, role); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "maxHeapSize = '1843m'") || strings.Contains(string(data), "-Xms") {
+		t.Fatalf("heap script: %s %v", data, err)
+	}
+}
+
+func TestServerHeapCommands(t *testing.T) {
+	for _, phase := range []string{Precompute, Simulation} {
+		c := Config{Stage: phase}
+		c.Run.Simulator.Resources.Memory = "8Gi"
+		c.Run.Configuration.Agent = "baseline"
+		for _, opts := range []*experiment.JavaOptions{nil, {}} {
+			c.Run.Simulator.Java = opts
+			args, err := serverCommand("/work", c)
+			if err != nil || len(args) != 13 || args[12] != "baseline" || strings.Contains(strings.Join(args, " "), "--memory") {
+				t.Fatalf("%v %v", args, err)
+			}
+		}
+		p := experiment.HeapPercentage(90)
+		c.Run.Simulator.Java = &experiment.JavaOptions{MaxHeapPercentage: &p}
+		args, err := serverCommand("/work", c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mode, want := "precompute", "--memory kernel=2467m"
+		if phase == Simulation {
+			mode = "comprun"
+			want += " --memory misc=616m --memory traffic=1233m --memory collapse=616m --memory clear=616m --memory civilian=1821m"
+		}
+		if args[3] != mode || strings.Join(args[13:], " ") != want {
+			t.Fatal(args)
+		}
 	}
 }

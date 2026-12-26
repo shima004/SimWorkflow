@@ -1,0 +1,17 @@
+// Apply after the agent build has configured launch, leaving Gradle and Xms alone.
+gradle.projectsEvaluated {
+    gradle.rootProject.allprojects { project ->
+        project.tasks.matching { it.name == 'launch' }.configureEach { task ->
+            if (!(task instanceof JavaExec)) {
+                throw new GradleException('SimWorkflow requires a JavaExec launch task')
+            }
+            task.doFirst {
+                task.jvmArgs = task.jvmArgs.findAll { arg ->
+                    !arg.startsWith('-Xmx') && !arg.startsWith('-XX:MaxHeapSize=')
+                }
+                task.maxHeapSize = '%dm'
+                task.logger.lifecycle("SimWorkflow launch -Xmx${task.maxHeapSize}")
+            }
+        }
+    }
+}
